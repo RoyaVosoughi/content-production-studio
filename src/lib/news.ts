@@ -224,12 +224,13 @@ async function requireNews(db: Db, id: string): Promise<NewsItem> {
   return item;
 }
 
-/** Sends an item to a channel's queue, or takes it out again when it's already there. */
-export async function toggleRoute(db: Db, id: string, channel: string): Promise<void> {
+/** Sends an item to a channel's queue, or takes it out again when it's already there. True when it was sent. */
+export async function toggleRoute(db: Db, id: string, channel: string): Promise<boolean> {
   if (!isNewsChannel(channel)) throw new StudioError("Unknown channel.");
   const item = await requireNews(db, id);
   const routes = item.routes.includes(channel) ? item.routes.filter((other) => other !== channel) : [...item.routes, channel];
   await db.update(newsItems).set({ routes }).where(eq(newsItems.id, id));
+  return routes.includes(channel);
 }
 
 /** Analyses one item again, following your feedback. */

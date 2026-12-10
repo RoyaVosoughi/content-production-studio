@@ -32,6 +32,9 @@ export type PostImage = {
   photo?: string;
 };
 
+/** Telegram's limit for the text under a photo. */
+export const TELEGRAM_CAPTION_LIMIT = 1024;
+
 export const IMAGE_LIMITS = { heading: 160, text: 240, item: 120, items: 5 } as const;
 
 /** Change this when the design changes, so images made with the old design aren't reused. */
@@ -108,7 +111,7 @@ export function draftPoints(body: string): string[] {
  * an article gets a wide cover with its title, a post with a list gets the points, and any
  * other post gets its opening line as a quote.
  */
-export function suggestImage(platform: "linkedin" | "website", content: PieceContent): PostImage {
+export function suggestImage(platform: "linkedin" | "website" | "telegram", content: PieceContent): PostImage {
   if (platform === "website") {
     return {
       kind: "cover",

@@ -91,6 +91,11 @@ export function PiecePreview({
       <div className="rounded-lg bg-[#d5e3ef] p-3 text-[#1e1e1e]" lang={language} dir={dir}>
         <div className="max-w-md rounded-xl bg-white p-3 shadow-sm">
           <p className="text-sm font-semibold text-[#2b7fc1]">{brand.name}</p>
+          {content.image && (
+            <div className="mb-2">
+              <ImageFrame image={content.image} language={language} brand={brand.slides} title={content.image.heading} />
+            </div>
+          )}
           <p className="mt-1 whitespace-pre-wrap break-words text-[0.95rem] leading-relaxed">{content.body}</p>
         </div>
       </div>

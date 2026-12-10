@@ -28,6 +28,7 @@ import {
   SLIDE_LIMITS,
   uncheckedLinks,
   type Platform,
+  hasImagePlace,
 } from "@/lib/platforms";
 import { hasPlaceholder } from "@/lib/scenario";
 import { ActionForm, SubmitButton } from "./action-form";
@@ -54,7 +55,7 @@ export type EditorPiece = {
 };
 
 export function name(template: string, platform: Platform, language: Language) {
-  return template.replace("{platform}", platformLabel(platform, language));
+  return template.replaceAll("{platform}", platformLabel(platform, language));
 }
 
 /** Remount with key={version} so the fields always match the current version. */
@@ -161,7 +162,7 @@ export function PieceEditor({
               <SourcesBox platform={platform} body={content.body} sources={sources} contentLanguage={contentLanguage} onChange={(body) => update({ body })} t={t} />
             </div>
             {platform === "instagram" && <CoverPhoto hidden={hidden} photo={content.photo} dirty={dirty} t={t} />}
-            {(platform === "linkedin" || platform === "website") && (
+            {hasImagePlace(platform) && (
               <PostImageEditor
                 platform={platform}
                 content={piece.content}
@@ -204,7 +205,7 @@ export function PieceEditor({
               pieceId={piece.id}
               version={piece.version}
               slideCount={content.slides?.length ?? 0}
-              hasImage={Boolean(content.image) && (platform === "linkedin" || platform === "website")}
+              hasImage={Boolean(content.image) && hasImagePlace(platform)}
               hidden={hidden}
               body={content.body}
               blocked={dirty || placeholder || problem !== null}

@@ -8,13 +8,15 @@ type TelegramReply = {
   parameters?: { retry_after?: number };
 };
 
-async function call(method: string, params: Record<string, unknown> = {}): Promise<TelegramReply> {
+async function call(method: string, params: Record<string, unknown> | FormData = {}): Promise<TelegramReply> {
   // TELEGRAM_API_URL lets a test copy talk to a stand-in server instead of the real Telegram.
   const base = process.env.TELEGRAM_API_URL || "https://api.telegram.org";
   const response = await fetch(`${base}/bot${process.env.TELEGRAM_BOT_TOKEN}/${method}`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(params),
+    // A file goes as a form, which sets its own content type.
+    ...(params instanceof FormData
+      ? { body: params }
+      : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(params) }),
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
   return response.json();
@@ -40,9 +42,20 @@ export const telegramPublisher: Publisher = {
     return ["TELEGRAM_BOT_TOKEN", "TELEGRAM_CHANNEL_ID"].filter((name) => !process.env[name]);
   },
 
-  async publish({ content }) {
+  async publish({ content, image }) {
+    const picture = image ? await image() : null;
     // No parse_mode: the text is sent exactly as written, so symbols can't cause a formatting failure.
-    const reply = await call("sendMessage", { chat_id: process.env.TELEGRAM_CHANNEL_ID, text: content.body });
+    let reply: TelegramReply;
+    if (picture) {
+      // One message, the text as the photo's caption, so deleting the post removes both.
+      const form = new FormData();
+      form.set("chat_id", process.env.TELEGRAM_CHANNEL_ID ?? "");
+      form.set("caption", content.body);
+      form.set("photo", new Blob([new Uint8Array(picture.jpeg)], { type: "image/jpeg" }), "post.jpg");
+      reply = await call("sendPhoto", form);
+    } else {
+      reply = await call("sendMessage", { chat_id: process.env.TELEGRAM_CHANNEL_ID, text: content.body });
+    }
     if (!reply.ok) {
       if ((reply.error_code ?? 500) >= 500) throw new Error(`Telegram server error ${reply.error_code}`);
       throw new PublishRejected(rejectionFor(reply));

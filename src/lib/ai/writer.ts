@@ -7,11 +7,13 @@ import type { SampleMeasures } from "../db/schema";
 import { loadEditPrompts, selectEditPrompts, type EditPrompt } from "../agents/editor/edit-prompts";
 import { defaultSkill } from "../agents/skills";
 import { HOOK_KIND_RULES, HOOK_KINDS, hookPlaceRule } from "../hooks";
+import type { Goal } from "../pipeline-steps";
 import {
   ArticlePieceSchema,
   IdeaBatchSchema,
   IdeaDraftSchema,
   IdeaTextBatchSchema, NewsBatchSchema,
+  ImageWordsSchema,
   EditProposalSchema,
   MomentsSchema,
   AnimationPlanSchema,
@@ -221,6 +223,13 @@ const CHANNEL_JOBS = `Channels (use these exact codes):
 - short: a vertical video under 50 seconds answering one searched question
 - youtube: a 6 to 10 minute walkthrough with a demonstration
 - linkedin_video: a short captioned video on a business result`;
+
+/** What each of the three goals asks of a post. */
+const GOAL_RULES: Record<Goal, string> = {
+  attract: "attract new readers: lead with what a stranger in the audience cares about, and make it worth sharing",
+  trust: "build credibility: show how {OWNER} thinks, with a clear judgement and the reason for it",
+  product: "introduce {OWNER}'s product or service: start from the reader's problem, then show how it helps, without hype",
+};
 
 const DISTINCT = `{OWNER} posts this idea on several platforms, and each gets its own version for its audience and format. Write something that belongs only on this platform and would look out of place pasted on another.`;
 
@@ -667,6 +676,46 @@ Rules for this platform: ${PLATFORM_RULES[platform]}
       );
     },
 
+    writeStudioPost(context, { platform, topic, goal, angle, source }) {
+      return run(
+        agentForPlatform(platform),
+        context,
+        `Write one post for {OWNER} about the topic below.
+
+${PLATFORM_RULES[platform]}
+
+The goal of this post is to ${GOAL_RULES[goal]}.
+
+${
+  angle
+    ? `{OWNER}'s own view of this, which the post is built around. Keep their meaning and don't add experiences they didn't mention:
+<owner_view>${angle}</owner_view>`
+    : "{OWNER} gave no view of their own for this one. Take a clear angle that fits the Brand Kit, without inventing experiences."
+}
+
+<topic>${topic}</topic>
+${
+  source
+    ? `State facts only as the source below gives them, in your own words.${source.url ? " Link to no other address than its url." : ""}
+<search_results>${JSON.stringify(source)}</search_results>`
+    : "There is no source, so make no claim about current events, figures or other people."
+}`,
+        SocialPieceSchema,
+      );
+    },
+
+    writeImageWords(context, { platform, post, kind, previous, request }) {
+      return run(
+        agentForPlatform(platform),
+        context,
+        `Write the words for the image that goes out with this ${PLATFORM_NAMES[platform]} post. The image uses the "${kind}" template: cover is a heading with a line under it, quote is one strong sentence from the post, points is a heading with 2 to 4 short points. Use only what the post says. Keep it short enough to read at a glance, with no hashtags, emoji or Markdown.
+<post>${post}</post>${
+          request ? `\n<current_image>${JSON.stringify(previous)}</current_image>\n{OWNER} asked for this change:\n<request>${request}</request>` : ""
+        }`,
+        ImageWordsSchema,
+      );
+    },
+
     reviewPiece(context, { platform, content, scenario, sources }) {
       return run(
         "manager",
@@ -760,5 +809,7 @@ export const studioWriter: WritingModel = {
   findMoments: (...args) => activeWriter().findMoments(...args),
   analyseNews: (...args) => activeWriter().analyseNews(...args),
   reviewPiece: (...args) => activeWriter().reviewPiece(...args),
+  writeStudioPost: (...args) => activeWriter().writeStudioPost(...args),
+  writeImageWords: (...args) => activeWriter().writeImageWords(...args),
   learn: (...args) => activeWriter().learn(...args),
 };

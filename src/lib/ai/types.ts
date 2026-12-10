@@ -3,6 +3,8 @@ import { AGENT_IDS, type AgentId } from "../agents/roster";
 import type { BrandKitFields } from "../brand-seed";
 import type { PieceContent, SampleMeasures, ScenarioContent, ScriptPart } from "../db/schema";
 import type { Language } from "../language";
+import type { Goal } from "../pipeline-steps";
+import type { ImageKind } from "../post-image";
 import { PLATFORMS, type Platform, type VideoPlatform } from "../platforms";
 import type { AnimationStyle } from "../video/animation";
 
@@ -68,6 +70,12 @@ export const ScenarioPlanSchema = ScenarioSchema.extend({
 });
 
 export const SocialPieceSchema = z.object({ body: z.string().describe("The complete post, exactly as it will appear") });
+
+export const ImageWordsSchema = z.object({
+  heading: z.string().describe("The image's main line, at most 90 characters. For a quote image, the quote itself"),
+  text: z.string().describe("cover: one short line under the heading. quote and points: empty"),
+  items: z.array(z.string()).describe("points: 2 to 4 short points of at most 60 characters. Otherwise empty"),
+});
 
 export const InstagramPieceSchema = z.object({
   slides: z
@@ -377,6 +385,23 @@ export interface WritingModel {
     context: WritingContext,
     input: { platform: VideoPlatform; title: string; script: string; style?: AnimationStyle },
   ): Promise<AnimationPlan>;
+  /** A Studio tab's draft, from its topic, source, goal and the author's view. */
+  writeStudioPost(
+    context: WritingContext,
+    input: {
+      platform: "linkedin" | "telegram";
+      topic: string;
+      goal: Goal;
+      /** The author's own view; empty when they asked the writer to go without it. */
+      angle: string;
+      source: { url: string; title: string; summary: string; text: string } | null;
+    },
+  ): Promise<{ body: string }>;
+  /** The words on a post's brand image, or a change to them the author asked for. */
+  writeImageWords(
+    context: WritingContext,
+    input: { platform: "linkedin" | "telegram"; post: string; kind: ImageKind; previous: unknown; request: string },
+  ): Promise<z.infer<typeof ImageWordsSchema>>;
   /** The manager checks a channel's final draft. Ideas and scenarios are checked by you. */
   reviewPiece(
     context: WritingContext,

@@ -25,6 +25,7 @@ import { slideBrand, type SlideBrand } from "./slides";
 import {
   BODY_LIMITS,
   contentProblem,
+  hasImagePlace,
   isPlatform,
   isVideoPlatform,
   MANUAL_POSTING,
@@ -402,14 +403,14 @@ export async function setPiecePhoto(db: Db, pieceId: string, basedOn: number, ph
 
 /** The brand image that goes out with this post, when its platform sends one. */
 export function imageOf(platform: Platform, content: PieceContent): PostImage | null {
-  return (platform === "linkedin" || platform === "website") && content.image ? content.image : null;
+  return hasImagePlace(platform) && content.image ? content.image : null;
 }
 
-/** Adds, changes or removes a LinkedIn post's or an article's brand image, as a new version. */
+/** Adds, changes or removes a post's or an article's brand image, as a new version. */
 export async function setPieceImage(db: Db, pieceId: string, basedOn: number, value: unknown) {
   const piece = await requirePiece(db, pieceId);
-  if (piece.platform !== "linkedin" && piece.platform !== "website") {
-    throw new StudioError("Only LinkedIn posts and website articles have a brand image.");
+  if (!hasImagePlace(piece.platform)) {
+    throw new StudioError("Only LinkedIn and Telegram posts and website articles have a brand image.");
   }
   const old = await pieceVersion(db, pieceId, basedOn);
   const { image: _previous, ...rest } = old.content;

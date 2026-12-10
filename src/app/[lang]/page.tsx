@@ -2,8 +2,7 @@ import Link from "next/link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { ScoutProgress } from "@/components/scout-progress";
 import { WaitingWork } from "@/components/waiting-work";
-import { Stepper } from "@/components/stepper";
-import { studioProgress } from "@/lib/progress";
+import { StudioTabs } from "@/components/studio-tabs";
 import { scoutProgressText } from "@/lib/i18n";
 import { currentScoutJob } from "@/lib/scout-job";
 import { getBrandKit } from "@/lib/studio";
@@ -17,9 +16,9 @@ export default async function StudioPage({ params }: { params: Promise<{ lang: s
   const { lang: param } = await params;
   const { ui: lang, t, view, db, profile, languages } = await readyPage(param);
   const job = currentScoutJob();
-  const steps = await studioProgress(db, lang, view);
-  const brandReady = steps.find((step) => step.id === "scout")!.done;
-  const hasSources = (await getBrandKit(db, view)).sources.length > 0;
+  const kit = await getBrandKit(db, view);
+  const brandReady = !kit.isDraft;
+  const hasSources = kit.sources.length > 0;
 
   const missingKeys = [
     ...(process.env.GEMINI_API_KEY || process.env.OPENROUTER_API_KEY ? [] : ["GEMINI_API_KEY"]),
@@ -28,7 +27,6 @@ export default async function StudioPage({ params }: { params: Promise<{ lang: s
 
   return (
     <>
-      <Stepper steps={steps} here="idea" t={t} />
       {!brandReady && (
         <section className="mb-8 rounded-xl border-s-4 border-cobalt bg-paper p-5 md:p-6" data-welcome>
           <h1 className="font-display text-3xl font-semibold leading-tight">{t.welcomeTitle.replace("{name}", profile.name)}</h1>
@@ -52,6 +50,7 @@ export default async function StudioPage({ params }: { params: Promise<{ lang: s
       <Link href={`/${lang}/scout`} className="mb-6 block rounded-xl border border-mist p-4 text-sm font-medium text-cobalt hover:border-cobalt hover:bg-paper" data-news-link>
         {t.newsLink}
       </Link>
+      <StudioTabs db={db} ui={lang} t={t} view={view} />
       <ActionForm action={generateIdeasAction} resetOnSuccess className="ask-box">
         <input type="hidden" name="language" value={view} />
         <input type="hidden" name="ui" value={lang} />

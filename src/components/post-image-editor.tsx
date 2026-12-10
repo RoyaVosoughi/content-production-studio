@@ -83,8 +83,10 @@ export function PostImageEditor({
   language,
   brand,
   t,
+  saveAction = saveImageAction,
+  removeAction = removeImageAction,
 }: {
-  platform: "linkedin" | "website";
+  platform: "linkedin" | "website" | "telegram";
   content: PieceContent;
   hidden: React.ReactNode;
   /** The post's text has unsaved changes. */
@@ -93,6 +95,9 @@ export function PostImageEditor({
   language: Language;
   brand: SlideBrand;
   t: Strings;
+  /** Where the image is saved, when it belongs to something other than a post. */
+  saveAction?: typeof saveImageAction;
+  removeAction?: typeof removeImageAction;
 }) {
   const p = t.postImage;
   const saved = content.image ?? null;
@@ -136,7 +141,7 @@ export function PostImageEditor({
           <button type="button" className="btn btn-quiet" disabled={dirty} onClick={() => setDraft(saved)}>
             {t.editLabel}
           </button>
-          <ActionForm action={removeImageAction}>
+          <ActionForm action={removeAction}>
             {hidden}
             <SubmitButton pendingLabel={p.removing} disabled={dirty}>
               {p.remove}
@@ -146,7 +151,7 @@ export function PostImageEditor({
       )}
 
       {editing && shown && (
-        <ActionForm action={saveImageAction} resetOnSuccess className="space-y-3">
+        <ActionForm action={saveAction} resetOnSuccess className="space-y-3">
           {hidden}
           <input type="hidden" name="image" value={JSON.stringify(clean)} />
           <ImageFrame image={shown} language={language} brand={brand} title={p.preview} photoSrc={photo} />

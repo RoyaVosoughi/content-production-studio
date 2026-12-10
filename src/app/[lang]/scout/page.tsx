@@ -3,12 +3,10 @@ import { collectNewsAction, reanalyseNewsAction, routeNewsAction, saveNewsEditAc
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { BrandSection } from "@/components/brand-section";
 import { ScoutProgress } from "@/components/scout-progress";
-import { Stepper } from "@/components/stepper";
 import { scoutProgressText, type Strings } from "@/lib/i18n";
 import { textDirection, uiLocale, type UiLanguage } from "@/lib/language";
 import { actionPlan, brandReady, listNews, type NewsFilter, type NewsItem } from "@/lib/news";
 import { isNewsChannel, NEWS_CHANNELS, type NewsChannel } from "@/lib/news-channels";
-import { studioProgress } from "@/lib/progress";
 import { currentScoutJob } from "@/lib/scout-job";
 import { getBrandKit } from "@/lib/studio";
 import { readyPage } from "@/lib/view";
@@ -44,6 +42,7 @@ function NewsCard({ item, ui, t }: { item: NewsItem; ui: UiLanguage; t: Strings 
 
       <ActionForm action={routeNewsAction} className="mt-2">
         <input type="hidden" name="newsId" value={item.id} />
+        <input type="hidden" name="ui" value={ui} />
         <div className="flex flex-wrap gap-2" role="group" aria-label={n.sendTo}>
           {NEWS_CHANNELS.map((channel) => {
             const queued = item.routes.includes(channel);
@@ -63,6 +62,16 @@ function NewsCard({ item, ui, t }: { item: NewsItem; ui: UiLanguage; t: Strings 
           })}
         </div>
       </ActionForm>
+
+      {item.routes.length > 0 && (
+        <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+          {item.routes.map((channel) => (
+            <Link key={channel} href={`/${ui}/studio/${channel}`} className="font-semibold text-cobalt underline underline-offset-2">
+              {n.openStudio.replace("{channel}", channelName(channel))}
+            </Link>
+          ))}
+        </p>
+      )}
 
       <details className="mt-3 text-sm">
         <summary className="cursor-pointer text-ink-soft hover:text-cobalt">{n.refine}</summary>
@@ -116,7 +125,6 @@ export default async function ScoutPage({
     actionPlan(db, view),
     getBrandKit(db, view),
   ]);
-  const steps = await studioProgress(db, lang, view);
   const href = (next: NewsFilter, nextQueue?: NewsChannel) =>
     `/${lang}/scout${next === "all" ? "" : `?show=${next}${nextQueue ? `&queue=${nextQueue}` : ""}`}`;
   const tab = (active: boolean) => `rounded-full px-3 py-1 text-sm ${active ? "bg-cobalt/20 font-semibold text-ink" : "text-ink-soft hover:text-ink"}`;
@@ -130,7 +138,6 @@ export default async function ScoutPage({
 
   return (
     <>
-      <Stepper steps={steps} here="scout" t={t} />
       <h1 className="font-display text-4xl font-semibold leading-tight md:text-5xl">{n.title}</h1>
       <p className="mt-3 max-w-2xl text-ink-soft">{n.intro}</p>
 

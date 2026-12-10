@@ -1,0 +1,314 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import type { ReactNode } from "react";
+import {
+  answerAngleAction,
+  approveImageAction,
+  chooseGoalAction,
+  chooseTemplateAction,
+  discardItemAction,
+  removeItemImageAction,
+  reopenStepAction,
+  reviseDraftAction,
+  reviseImageAction,
+  saveItemImageAction,
+  sendItemAction,
+  sourceTextAction,
+  undoDraftAction,
+  writeDraftAction,
+} from "@/app/actions";
+import { ActionForm, SubmitButton } from "@/components/action-form";
+import { DraftEditor } from "@/components/draft-editor";
+import { ImageFrame, PostImageEditor } from "@/components/post-image-editor";
+import { eq } from "drizzle-orm";
+import { pieces, studioItems } from "@/lib/db/schema";
+import { textDirection, uiLocale } from "@/lib/language";
+import { currentStep, GOALS, isBuiltTab, NO_IMAGE, POST_STEPS, type PostStep } from "@/lib/pipeline-steps";
+import { IMAGE_KINDS, suggestImage } from "@/lib/post-image";
+import { slideBrand } from "@/lib/slides";
+import { readyPage } from "@/lib/view";
+
+export const dynamic = "force-dynamic";
+
+/** The steps that can be opened again once answered. The others follow from these. */
+const REOPENABLE: PostStep[] = ["topic", "angle", "review", "template"];
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** One item's steps, in order: what is answered, the step waiting for you, and what comes after. */
+export default async function ItemPage({ params }: { params: Promise<{ lang: string; channel: string; id: string }> }) {
+  const { lang: param, channel, id } = await params;
+  if (!isBuiltTab(channel) || !UUID.test(id)) notFound();
+  const { ui: lang, t, db, profile } = await readyPage(param);
+  const [item] = await db.select().from(studioItems).where(eq(studioItems.id, id));
+  if (!item || item.channel !== channel) notFound();
+  const [piece] = item.pieceId ? await db.select({ ideaId: pieces.ideaId }).from(pieces).where(eq(pieces.id, item.pieceId)) : [];
+
+  const x = t.tabs;
+  const step = currentStep(item);
+  const at = step === "done" ? POST_STEPS.length : POST_STEPS.indexOf(step);
+  const language = item.language;
+  const dir = textDirection(language);
+  const brand = slideBrand(profile);
+  const number = (value: number) => value.toLocaleString(uiLocale(lang));
+  const hidden = <input type="hidden" name="itemId" value={item.id} />;
+  const versioned = (
+    <>
+      {hidden}
+      <input type="hidden" name="version" value={item.version} />
+    </>
+  );
+  const image = item.image && <ImageFrame image={item.image} language={language} brand={brand} title={t.postImage.preview} />;
+
+  /** What an answered step shows. */
+  const answered: Record<PostStep, ReactNode> = {
+    topic: (
+      <p>
+        <span className="rounded-full bg-cobalt/20 px-2 py-0.5 text-xs font-semibold">{item.goal && x.goals[item.goal as keyof typeof x.goals]}</span>
+      </p>
+    ),
+    fetch: <p className="text-ink-soft">{item.article ? x.readDone.replace("{count}", number(item.article.length)) : x.noLink}</p>,
+    angle: item.angle ? <p dir={dir}>{item.angle}</p> : <p className="text-ink-soft">{x.noViewGiven}</p>,
+    draft: null,
+    review: (
+      <p dir={dir} className="whitespace-pre-wrap break-words">
+        {item.draft}
+      </p>
+    ),
+    template: <p className="text-ink-soft">{item.template === NO_IMAGE ? x.noImageChosen : item.image && t.postImage.kinds[item.image.kind]}</p>,
+    image: image ? <div className="max-w-sm">{image}</div> : <p className="text-ink-soft">{x.noImageChosen}</p>,
+    publish: (
+      <p>
+        {x.sentDone}{" "}
+        {piece && (
+          <Link href={`/${lang}/ideas/${piece.ideaId}/content#post-${channel}`} className="font-semibold text-cobalt underline underline-offset-2">
+            {x.openPost}
+          </Link>
+        )}
+      </p>
+    ),
+  };
+
+  /** The form of the step waiting for you. */
+  const waiting = (id: PostStep): ReactNode => {
+    switch (id) {
+      case "topic":
+        return (
+          <ActionForm action={chooseGoalAction}>
+            {hidden}
+            <p className="mb-2">{x.goalAsk}</p>
+            <div className="flex flex-wrap gap-2">
+              {GOALS.map((goal) => (
+                <SubmitButton key={goal} name="goal" value={goal} pendingLabel={x.working}>
+                  {x.goals[goal]}
+                </SubmitButton>
+              ))}
+            </div>
+          </ActionForm>
+        );
+      case "fetch":
+        return (
+          <ActionForm action={sourceTextAction}>
+            {hidden}
+            <p className="mb-2">{x.readFailed}</p>
+            <label className="label block" htmlFor="source">
+              {x.sourceText}
+            </label>
+            <textarea id="source" name="source" rows={6} maxLength={6000} dir="auto" className="field mt-1" />
+            <div className="mt-2 flex flex-wrap gap-2">
+              <SubmitButton name="mode" value="use" pendingLabel={x.saving} className="btn-primary">
+                {x.useText}
+              </SubmitButton>
+              <SubmitButton name="mode" value="skip" pendingLabel={x.saving}>
+                {x.skipText}
+              </SubmitButton>
+            </div>
+          </ActionForm>
+        );
+      case "angle":
+        return (
+          <ActionForm action={answerAngleAction}>
+            {hidden}
+            <label className="block" htmlFor="angle">
+              {x.angleAsk}
+            </label>
+            <textarea id="angle" name="angle" rows={3} maxLength={2000} dir="auto" className="field mt-2" placeholder={x.anglePlaceholder} />
+            <div className="mt-2 flex flex-wrap gap-2">
+              <SubmitButton name="mode" value="mine" pendingLabel={x.writing} className="btn-primary">
+                {x.useAngle}
+              </SubmitButton>
+              <SubmitButton name="mode" value="skip" pendingLabel={x.writing}>
+                {x.noAngle}
+              </SubmitButton>
+            </div>
+          </ActionForm>
+        );
+      case "draft":
+        return (
+          <ActionForm action={writeDraftAction}>
+            {hidden}
+            <SubmitButton pendingLabel={x.writing} className="btn-primary">
+              {x.retryDraft}
+            </SubmitButton>
+          </ActionForm>
+        );
+      case "review":
+        return (
+          <>
+            {/* Keyed by the version, so a new text shows in the box. */}
+            <DraftEditor key={item.version} itemId={item.id} version={item.version} draft={item.draft!} language={language} ui={lang} x={x} />
+            <ActionForm action={reviseDraftAction} resetOnSuccess className="mt-4 border-t border-mist pt-3">
+              {versioned}
+              <label className="label block" htmlFor="request">
+                {x.feedback}
+              </label>
+              <textarea id="request" name="request" rows={2} maxLength={2000} dir="auto" className="field mt-1" placeholder={x.feedbackPlaceholder} />
+              <div className="mt-2">
+                <SubmitButton pendingLabel={x.writing}>{x.rewrite}</SubmitButton>
+              </div>
+            </ActionForm>
+            {item.previousDraft !== null && (
+              <ActionForm action={undoDraftAction} className="mt-2">
+                {versioned}
+                <SubmitButton pendingLabel={x.saving}>{x.undo}</SubmitButton>
+              </ActionForm>
+            )}
+          </>
+        );
+      case "template":
+        return (
+          <>
+            <ActionForm action={chooseTemplateAction}>
+              {hidden}
+              <p className="mb-2">{x.templateAsk}</p>
+              <label className="label block" htmlFor="photo">
+                {x.reference}
+              </label>
+              <input id="photo" type="file" name="photo" accept="image/jpeg,image/png,image/webp" className="mt-1 max-w-full text-sm" />
+              <div className="mt-3 flex flex-wrap gap-2">
+                {IMAGE_KINDS.map((kind) => (
+                  <SubmitButton
+                    key={kind}
+                    name="template"
+                    value={kind}
+                    pendingLabel={x.working}
+                    className={kind === suggestImage(channel, { body: item.draft! }).kind ? "btn-primary" : "btn-quiet"}
+                  >
+                    {t.postImage.kinds[kind]}
+                  </SubmitButton>
+                ))}
+              </div>
+            </ActionForm>
+            <ActionForm action={chooseTemplateAction} className="mt-2">
+              {hidden}
+              <input type="hidden" name="template" value={NO_IMAGE} />
+              <SubmitButton pendingLabel={x.working}>{x.noImage}</SubmitButton>
+            </ActionForm>
+          </>
+        );
+      case "image":
+        return (
+          <>
+            <div className="max-w-sm">{image}</div>
+            <PostImageEditor
+              key={JSON.stringify(item.image)}
+              platform={channel}
+              content={{ body: item.draft!, image: item.image! }}
+              hidden={hidden}
+              dirty={false}
+              language={language}
+              brand={brand}
+              t={t}
+              saveAction={saveItemImageAction}
+              removeAction={removeItemImageAction}
+            />
+            <ActionForm action={reviseImageAction} resetOnSuccess className="mt-3">
+              {hidden}
+              <label className="label block" htmlFor="request">
+                {x.imageFeedback}
+              </label>
+              <textarea id="request" name="request" rows={2} maxLength={2000} dir="auto" className="field mt-1" placeholder={x.feedbackPlaceholder} />
+              <div className="mt-2">
+                <SubmitButton pendingLabel={x.working}>{x.rewrite}</SubmitButton>
+              </div>
+            </ActionForm>
+            <ActionForm action={approveImageAction} className="mt-3">
+              {hidden}
+              <SubmitButton pendingLabel={x.saving} className="btn-primary">
+                {x.useImage}
+              </SubmitButton>
+            </ActionForm>
+          </>
+        );
+      case "publish":
+        return (
+          <ActionForm action={sendItemAction}>
+            {hidden}
+            <p className="mb-2 text-ink-soft">{x.publishHint}</p>
+            <SubmitButton pendingLabel={x.sending} className="btn-primary">
+              {x.send}
+            </SubmitButton>
+          </ActionForm>
+        );
+    }
+  };
+
+  return (
+    <>
+      <Link href={`/${lang}/studio/${channel}`} className="text-sm text-ink-soft underline underline-offset-2 hover:text-cobalt">
+        {x.back} · {t.news.channels[channel]}
+      </Link>
+      <h1 className="mt-3 font-display text-3xl font-semibold leading-tight" dir={dir}>
+        {item.topic}
+      </h1>
+      {item.sourceUrl && (
+        <p className="mt-1 break-all text-sm" dir="ltr">
+          <a href={item.sourceUrl} target="_blank" rel="noreferrer" className="text-ink-soft underline underline-offset-2 hover:text-cobalt">
+            {item.sourceUrl}
+          </a>
+        </p>
+      )}
+
+      <ol className="mt-6 space-y-3">
+        {POST_STEPS.map((id, index) => {
+          // Writing the post has no form of its own once there is a text: reviewing it is the next step.
+          if (id === "draft" && index < at) return null;
+          // With no image chosen there is no image step to show.
+          if (id === "image" && item.template === NO_IMAGE) return null;
+          const here = step === id;
+          const done = index < at;
+          return (
+            <li
+              key={id}
+              aria-current={here ? "step" : undefined}
+              className={`rounded-xl border p-4 text-sm ${here ? "border-cobalt bg-paper" : "border-mist"} ${!here && !done ? "opacity-50" : ""}`}
+              data-step={id}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="font-semibold">
+                  {done && <span aria-hidden>✓ </span>}
+                  {x.steps[id]}
+                </h2>
+                {done && !item.pieceId && REOPENABLE.includes(id) && (
+                  <ActionForm action={reopenStepAction}>
+                    {hidden}
+                    <input type="hidden" name="step" value={id} />
+                    <SubmitButton pendingLabel={x.working}>{x.change}</SubmitButton>
+                  </ActionForm>
+                )}
+              </div>
+              {(here || done) && <div className="mt-2">{here ? waiting(id) : answered[id]}</div>}
+            </li>
+          );
+        })}
+      </ol>
+
+      {!item.pieceId && (
+        <ActionForm action={discardItemAction} className="mt-6">
+          {hidden}
+          <input type="hidden" name="ui" value={lang} />
+          <SubmitButton pendingLabel={x.discarding}>{x.discard}</SubmitButton>
+        </ActionForm>
+      )}
+    </>
+  );
+}

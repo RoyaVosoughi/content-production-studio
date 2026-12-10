@@ -12,6 +12,8 @@ import { getDb } from "@/lib/db/client";
 import type { EditPlan } from "@/lib/db/schema";
 import { savePhoto } from "@/lib/media";
 import * as news from "@/lib/news";
+import * as pipeline from "@/lib/pipeline";
+import { isBuiltTab, POST_STEPS, type BuiltTab } from "@/lib/pipeline-steps";
 import { StudioError } from "@/lib/errors";
 import { STRINGS } from "@/lib/i18n";
 import { isContentLanguage, isUiLanguage, uiLocale, type Language, type UiLanguage } from "@/lib/language";
@@ -187,10 +189,22 @@ export async function collectNewsAction(_: ActionState, form: FormData): Promise
   redirect(`/${uiFrom(form)}/scout?run=${Date.now()}`);
 }
 
+/**
+ * Choosing a channel for a news item is the way into the Studio: a tab with its steps built opens
+ * the item at its first step, any other opens the tab. Taking it out of a queue stays on the page.
+ */
 export async function routeNewsAction(_: ActionState, form: FormData) {
-  return perform(async () => {
-    await news.toggleRoute(await getDb(), text(form, "newsId"), text(form, "channel"));
+  let to: string | null = null;
+  const state = await perform(async () => {
+    const db = await getDb();
+    const newsId = text(form, "newsId");
+    const channel = text(form, "channel");
+    if (!(await news.toggleRoute(db, newsId, channel))) return;
+    const tab = `/${uiFrom(form)}/studio/${channel}`;
+    to = isBuiltTab(channel) ? `${tab}/${await pipeline.startFromNews(db, newsId, channel)}` : tab;
   });
+  if (!state && to) redirect(to);
+  return state;
 }
 
 export async function reanalyseNewsAction(_: ActionState, form: FormData) {
@@ -203,6 +217,150 @@ export async function saveNewsEditAction(_: ActionState, form: FormData) {
   return perform(async () => {
     await news.saveNewsEdit(await getDb(), text(form, "newsId"), { summary: text(form, "summary"), angle: text(form, "angle") });
   });
+}
+
+// ---- Studio tabs ----
+
+function tabFrom(form: FormData): BuiltTab {
+  const value = text(form, "channel");
+  if (!isBuiltTab(value)) throw new StudioError("Unknown channel.");
+  return value;
+}
+
+/** The draft version on screen. Zero until there is a draft. */
+const draftVersionFrom = (form: FormData) => Number(text(form, "version")) || 0;
+
+/** Starts an item from the queue or from your own idea, and goes to its steps. */
+export async function startItemAction(_: ActionState, form: FormData) {
+  let to: string | null = null;
+  const state = await perform(async () => {
+    const db = await getDb();
+    const channel = tabFrom(form);
+    const newsId = text(form, "newsId");
+    const id = newsId
+      ? await pipeline.startFromNews(db, newsId, channel)
+      : await pipeline.startFromInput(db, languageFrom(form), channel, text(form, "input"));
+    to = `/${uiFrom(form)}/studio/${channel}/${id}`;
+  });
+  if (!state && to) redirect(to);
+  return state;
+}
+
+export async function chooseGoalAction(_: ActionState, form: FormData) {
+  return perform(async () => {
+    await pipeline.chooseGoal(await studio.defaultDeps(), text(form, "itemId"), text(form, "goal"));
+  });
+}
+
+export async function sourceTextAction(_: ActionState, form: FormData) {
+  return perform(async () => {
+    const source = text(form, "mode") === "skip" ? "" : text(form, "source");
+    if (text(form, "mode") !== "skip" && !source) throw new StudioError("Paste the article's text first.");
+    await pipeline.giveSourceText(await getDb(), text(form, "itemId"), source);
+  });
+}
+
+export async function answerAngleAction(_: ActionState, form: FormData) {
+  return perform(async () => {
+    const skip = text(form, "mode") === "skip";
+    const angle = skip ? "" : text(form, "angle");
+    if (!skip && !angle) throw new StudioError("Write your view first, or let the writer go without it.");
+    await pipeline.answerAngle(await studio.defaultDeps(), text(form, "itemId"), angle);
+  });
+}
+
+export async function writeDraftAction(_: ActionState, form: FormData) {
+  return perform(async () => {
+    await pipeline.writeDraft(await studio.defaultDeps(), text(form, "itemId"));
+  });
+}
+
+export async function saveDraftAction(_: ActionState, form: FormData) {
+  return perform(async () => {
+    await pipeline.saveDraft(await getDb(), text(form, "itemId"), draftVersionFrom(form), text(form, "body"));
+  });
+}
+
+export async function reviseDraftAction(_: ActionState, form: FormData) {
+  return perform(async () => {
+    await pipeline.reviseDraft(await studio.defaultDeps(), text(form, "itemId"), draftVersionFrom(form), requestFrom(form));
+  });
+}
+
+export async function undoDraftAction(_: ActionState, form: FormData) {
+  return perform(async () => {
+    await pipeline.undoDraft(await getDb(), text(form, "itemId"), draftVersionFrom(form));
+  });
+}
+
+export async function approveDraftAction(_: ActionState, form: FormData) {
+  return perform(async () => {
+    await pipeline.approveDraft(await getDb(), text(form, "itemId"), draftVersionFrom(form));
+  });
+}
+
+export async function chooseTemplateAction(_: ActionState, form: FormData) {
+  return perform(async () => {
+    const file = form.get("photo");
+    const photo = file instanceof File && file.size > 0 ? await savePhoto(file) : undefined;
+    await pipeline.chooseTemplate(await studio.defaultDeps(), text(form, "itemId"), text(form, "template"), photo);
+  });
+}
+
+export async function reviseImageAction(_: ActionState, form: FormData) {
+  return perform(async () => {
+    await pipeline.reviseImage(await studio.defaultDeps(), text(form, "itemId"), requestFrom(form));
+  });
+}
+
+export async function saveItemImageAction(_: ActionState, form: FormData) {
+  return perform(async () => {
+    let image: Record<string, unknown>;
+    try {
+      image = JSON.parse(text(form, "image"));
+    } catch {
+      throw new StudioError("The image couldn't be read. Reload and try again.");
+    }
+    const file = form.get("photo");
+    if (file instanceof File && file.size > 0) image.photo = await savePhoto(file);
+    await pipeline.saveItemImage(await getDb(), text(form, "itemId"), image);
+  });
+}
+
+export async function removeItemImageAction(_: ActionState, form: FormData) {
+  return perform(async () => {
+    await pipeline.chooseTemplate(await studio.defaultDeps(), text(form, "itemId"), "none");
+  });
+}
+
+export async function approveImageAction(_: ActionState, form: FormData) {
+  return perform(async () => {
+    await pipeline.approveImage(await getDb(), text(form, "itemId"));
+  });
+}
+
+export async function reopenStepAction(_: ActionState, form: FormData) {
+  return perform(async () => {
+    const step = POST_STEPS.find((id) => id === text(form, "step"));
+    if (!step) throw new StudioError("Unknown step.");
+    await pipeline.reopenStep(await getDb(), text(form, "itemId"), step);
+  });
+}
+
+export async function sendItemAction(_: ActionState, form: FormData) {
+  return perform(async () => {
+    await pipeline.sendToPublish(await getDb(), text(form, "itemId"));
+  });
+}
+
+export async function discardItemAction(_: ActionState, form: FormData) {
+  let to: string | null = null;
+  const state = await perform(async () => {
+    const channel = await pipeline.discardItem(await getDb(), text(form, "itemId"));
+    to = `/${uiFrom(form)}/studio/${channel}`;
+  });
+  if (!state && to) redirect(to);
+  return state;
 }
 
 export async function refineIdeaAction(_: ActionState, form: FormData) {

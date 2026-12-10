@@ -1,5 +1,6 @@
 import type { IdeaSource, PieceContent } from "./db/schema";
 import type { UiLanguage } from "./language";
+import { TELEGRAM_CAPTION_LIMIT } from "./post-image";
 
 export const TEXT_PLATFORMS = ["telegram", "linkedin", "instagram", "website"] as const;
 /** Videos you film yourself. Each is a different video with its own script, not one file posted everywhere. */
@@ -100,11 +101,19 @@ export function slugify(text: string): string {
     .replace(/^-+|-+$/g, "");
 }
 
+/** The platforms whose posts can go out with a brand image. */
+export function hasImagePlace(platform: string): platform is "linkedin" | "website" | "telegram" {
+  return platform === "linkedin" || platform === "website" || platform === "telegram";
+}
+
 /** Why this content can't be posted yet. The same rules drive the editor and the server. */
 export function contentProblem(platform: Platform, content: PieceContent): string | null {
   if (!content.body.trim()) return "The post is empty.";
   if (content.body.length > BODY_LIMITS[platform]) {
     return `This is too long for ${PLATFORM_NAMES[platform]}. The limit is ${BODY_LIMITS[platform]} characters.`;
+  }
+  if (platform === "telegram" && content.image && content.body.length > TELEGRAM_CAPTION_LIMIT) {
+    return `Telegram allows ${TELEGRAM_CAPTION_LIMIT} characters under an image. Shorten the text or remove the image.`;
   }
   if (platform === "instagram") return instagramProblem(content);
   if (isVideoPlatform(platform)) return videoTextProblem(platform, content);

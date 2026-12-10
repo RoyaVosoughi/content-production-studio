@@ -280,6 +280,45 @@ export const animations = pgTable("animations", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+/**
+ * One thing being made in a Studio tab, step by step. Each field is a step's answer; null means
+ * that step isn't done yet. See lib/pipeline.ts.
+ */
+export const studioItems = pgTable(
+  "studio_items",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    language: text("language").notNull(),
+    channel: text("channel").notNull(),
+    /** The Scout item it came from; null for your own idea or link. */
+    newsId: uuid("news_id").references(() => newsItems.id, { onDelete: "set null" }),
+    topic: text("topic").notNull(),
+    sourceUrl: text("source_url").notNull().default(""),
+    sourceTitle: text("source_title").notNull().default(""),
+    /** The Scout's summary of the news, used when the page itself can't be read. */
+    summary: text("summary").notNull().default(""),
+    goal: text("goal"),
+    /** The source's clean text. Empty when there is no link to read. */
+    article: text("article"),
+    /** Your own view. Empty when you asked the writer to go without it. */
+    angle: text("angle"),
+    draft: text("draft"),
+    previousDraft: text("previous_draft"),
+    /** Goes up with every change to the draft, so an old tab can't overwrite a newer text. */
+    version: integer("version").notNull().default(0),
+    approved: boolean("approved").notNull().default(false),
+    /** The image template, or "none" for a post without an image. */
+    template: text("template"),
+    image: jsonb("image").$type<PostImage>(),
+    imageApproved: boolean("image_approved").notNull().default(false),
+    /** Set once it is sent to publish. */
+    pieceId: uuid("piece_id").references(() => pieces.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique("studio_items_news_channel").on(t.newsId, t.channel)],
+);
+
 /** One post: one platform, for one language version of an idea. */
 export const pieces = pgTable(
   "pieces",
@@ -734,6 +773,30 @@ CREATE TABLE IF NOT EXISTS news_items (
   routes jsonb NOT NULL DEFAULT '[]'::jsonb,
   created_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT news_items_language_url UNIQUE (language, url)
+);
+CREATE TABLE IF NOT EXISTS studio_items (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  language text NOT NULL,
+  channel text NOT NULL,
+  news_id uuid REFERENCES news_items(id) ON DELETE SET NULL,
+  topic text NOT NULL,
+  source_url text NOT NULL DEFAULT '',
+  source_title text NOT NULL DEFAULT '',
+  summary text NOT NULL DEFAULT '',
+  goal text,
+  article text,
+  angle text,
+  draft text,
+  previous_draft text,
+  version integer NOT NULL DEFAULT 0,
+  approved boolean NOT NULL DEFAULT false,
+  template text,
+  image jsonb,
+  image_approved boolean NOT NULL DEFAULT false,
+  piece_id uuid REFERENCES pieces(id) ON DELETE SET NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT studio_items_news_channel UNIQUE (news_id, channel)
 );
 CREATE TABLE IF NOT EXISTS ai_usage (
   day text NOT NULL,

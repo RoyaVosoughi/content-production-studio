@@ -504,11 +504,11 @@ describe("post images", () => {
   });
 
   it("removes an image, refuses one on other platforms, and marks a failed drawing as not posted", async () => {
-    await createPieces(deps, ideaId, ["website", "telegram"], ["en"]);
+    await createPieces(deps, ideaId, ["website", "instagram"], ["en"]);
     const pieces = await getPieces(db, ideaId);
     const article = pieces.find((piece) => piece.platform === "website")!;
-    const telegram = pieces.find((piece) => piece.platform === "telegram")!;
-    await expect(setPieceImage(db, telegram.id, 1, IMAGE)).rejects.toThrow("Only LinkedIn posts and website articles");
+    const carousel = pieces.find((piece) => piece.platform === "instagram")!;
+    await expect(setPieceImage(db, carousel.id, 1, IMAGE)).rejects.toThrow("Only LinkedIn and Telegram posts and website articles");
 
     await setPieceImage(db, article.id, 1, IMAGE);
     await setPieceImage(db, article.id, 2, null);

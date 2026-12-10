@@ -4,7 +4,6 @@ import { createLocalDb, type Db } from "@/lib/db/client";
 import { ideas, pieces, pieceVersions, profiles, scheduledPosts } from "@/lib/db/schema";
 import { seedDemo } from "@/lib/demo";
 import { contentProblem, isPlatform } from "@/lib/platforms";
-import { studioProgress } from "@/lib/progress";
 import { hookOverview, resultsOverview } from "@/lib/results";
 import { loadWeeklyReport } from "@/lib/weekly";
 import { and, eq } from "drizzle-orm";
@@ -22,13 +21,6 @@ describe("demo data", () => {
   it("never lands on a studio that already has work in it", async () => {
     expect(await seedDemo(db, NOW)).toBe(false);
     expect(await db.select().from(profiles)).toHaveLength(1);
-  });
-
-  it("walks through every step of the studio", async () => {
-    for (const language of ["en", "fa"]) {
-      const steps = await studioProgress(db, "en", language);
-      expect(steps.every((step) => step.done)).toBe(true);
-    }
   });
 
   it("has ideas at every stage", async () => {
