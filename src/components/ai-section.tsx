@@ -1,5 +1,9 @@
+import { saveModelChoicesAction } from "@/app/actions";
+import { ActionForm, SubmitButton } from "@/components/action-form";
 import { AGENT_IDS, AGENTS } from "@/lib/agents/roster";
-import { DEFAULT_MODELS, modelChain, type Step } from "@/lib/ai/routing";
+import { modelChoices } from "@/lib/ai/model-choices";
+import { CLAUDE_MODELS, modelLists, type ModelLists } from "@/lib/ai/model-list";
+import { DEFAULT_MODELS, hasKey, modelChain, parseChoice, type Step } from "@/lib/ai/routing";
 import { todaysUsage } from "@/lib/ai/usage";
 import type { Db } from "@/lib/db/client";
 import type { Strings } from "@/lib/i18n";
@@ -12,14 +16,48 @@ const FREE_PER_DAY: Record<string, number> = {
 };
 
 function stepName(step: Step, t: Strings): string {
-  if (step.provider === "claude") return `Claude (${t.aiPaid})`;
-  if (step.provider === "openrouter") return `OpenRouter (${t.aiFree})`;
+  if (step.provider === "claude") return `${CLAUDE_MODELS.find((option) => option.model === step.model)?.label ?? step.model} (${t.aiPaid})`;
+  if (step.provider === "openrouter") return step.model === "free" ? `OpenRouter (${t.aiFree})` : `OpenRouter ${step.model}`;
   return step.model;
+}
+
+/** One team member's menu: Automatic, then every model grouped by where it comes from. */
+function ModelSelect({ id, name, choice, lists, t }: { id: string; name: string; choice: string; lists: ModelLists; t: Strings }) {
+  const picked = parseChoice(choice);
+  const groups: { provider: Step["provider"]; title: string; options: { model: string; label: string }[] }[] = [
+    { provider: "gemini", title: "Gemini", options: lists.gemini },
+    { provider: "openrouter", title: `OpenRouter (${t.aiFree})`, options: [{ model: "free", label: t.aiOpenRouterAny }, ...lists.openrouter] },
+    { provider: "claude", title: `Claude (${t.aiPaid})`, options: lists.claude },
+  ];
+  // A saved model that's no longer listed stays selectable, so saving again doesn't quietly change it.
+  for (const group of groups) {
+    if (picked?.provider === group.provider && !group.options.some((option) => option.model === picked.model)) {
+      group.options = [...group.options, { model: picked.model, label: picked.model }];
+    }
+  }
+  const value = picked ? `${picked.provider}:${picked.model}` : "auto";
+  return (
+    <select id={id} name={name} defaultValue={value} dir="ltr" className="field !w-auto max-w-full !py-1 text-sm">
+      <option value="auto">{t.aiChoiceAuto}</option>
+      {groups.map((group) => {
+        const keySet = hasKey(group.provider);
+        return (
+          <optgroup key={group.provider} label={keySet ? group.title : `${group.title}: ${t.aiChoiceNoKey}`}>
+            {group.options.map((option) => (
+              <option key={option.model} value={`${group.provider}:${option.model}`} disabled={!keySet}>
+                {option.label}
+              </option>
+            ))}
+          </optgroup>
+        );
+      })}
+    </select>
+  );
 }
 
 /** The AI card on the Connections page: which keys are set, who uses which model, and today's use. */
 export async function AiSection({ db, ui, t }: { db: Db; ui: UiLanguage; t: Strings }) {
-  const usage = await todaysUsage(db);
+  const [usage, choices, lists] = await Promise.all([todaysUsage(db), modelChoices(db), modelLists()]);
   const keys = [
     { name: "GEMINI_API_KEY", set: Boolean(process.env.GEMINI_API_KEY), note: t.aiGeminiNote },
     { name: "OPENROUTER_API_KEY", set: Boolean(process.env.OPENROUTER_API_KEY), note: t.aiOpenRouterNote },
@@ -47,22 +85,31 @@ export async function AiSection({ db, ui, t }: { db: Db; ui: UiLanguage; t: Stri
         ))}
       </ul>
 
-      <div>
+      <ActionForm action={saveModelChoicesAction}>
+        <input type="hidden" name="ui" value={ui} />
         <h3 className="font-semibold">{t.aiWhoUses}</h3>
-        <ul className="mt-1 divide-y divide-mist text-sm">
+        <p className="mt-1 text-sm text-ink-soft">{t.aiWhoUsesNote}</p>
+        <ul className="mt-2 divide-y divide-mist text-sm">
           {AGENT_IDS.map((agent) => {
-            const chain = modelChain(agent);
+            const choice = choices[agent] ?? "auto";
+            const chain = modelChain(agent, choice);
             return (
-              <li key={agent} className="flex flex-wrap justify-between gap-x-4 py-1.5">
-                <span>{AGENTS[agent].name[ui]}</span>
-                <span dir="ltr" className="text-ink-soft">
-                  {chain.length ? chain.map((step) => stepName(step, t)).join(" → ") : t.aiChainNone}
-                </span>
+              <li key={agent} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2">
+                <label htmlFor={`model-${agent}`}>{AGENTS[agent].name[ui]}</label>
+                <div className="flex flex-col items-end gap-1">
+                  <ModelSelect id={`model-${agent}`} name={`model:${agent}`} choice={choice} lists={lists} t={t} />
+                  <span dir="ltr" className="text-xs text-ink-soft">
+                    {chain.length ? chain.map((step) => stepName(step, t)).join(" → ") : t.aiChainNone}
+                  </span>
+                </div>
               </li>
             );
           })}
         </ul>
-      </div>
+        <div className="mt-3">
+          <SubmitButton pendingLabel={t.aiSavingModels}>{t.aiSaveModels}</SubmitButton>
+        </div>
+      </ActionForm>
 
       <div>
         <h3 className="font-semibold">{t.aiUsageToday}</h3>

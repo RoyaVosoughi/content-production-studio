@@ -425,6 +425,18 @@ export async function saveWeekPlanAction(_: ActionState, form: FormData) {
   });
 }
 
+/** Saves which AI model each team member asks first, from the Connections page. */
+export async function saveModelChoicesAction(_: ActionState, form: FormData) {
+  return perform(async () => {
+    const { saveModelChoices } = await import("@/lib/ai/model-choices");
+    const picks = Object.fromEntries(
+      [...form.entries()].filter(([name]) => name.startsWith("model:")).map(([name, value]) => [name.slice("model:".length), String(value)]),
+    );
+    await saveModelChoices(await getDb(), picks);
+    return STRINGS[uiFrom(form)].aiModelsSaved;
+  });
+}
+
 /** Schedules every suggestion in the week on screen. */
 export async function scheduleWeekAction(_: ActionState, form: FormData) {
   let problems: string[] = [];

@@ -4,17 +4,21 @@ import { StudioError } from "../errors";
 import { AiUnavailableError } from "./errors";
 import type { GenerateJson } from "./writer";
 
-const MODEL = "claude-opus-5-5";
+/** The Claude model used when none is picked. */
+export const DEFAULT_CLAUDE_MODEL = "claude-opus-5-5";
 
-export const claudeJson: GenerateJson = async (system, prompt, schema) => {
+/** Models that can hand a declined request to another Claude model on Anthropic's side. Haiku can't. */
+const WITH_FALLBACKS = new Set(["claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5"]);
+
+/** Asks one Claude model for JSON matching the schema. */
+export const claudeJson = (model: string = DEFAULT_CLAUDE_MODEL): GenerateJson => async (system, prompt, schema) => {
   // A stuck request gives up after three minutes, so the next model in line can answer instead.
   const client = new Anthropic({ timeout: 180_000, maxRetries: 1 });
   try {
     const response = await client.beta.messages.parse({
-      model: MODEL,
+      model,
       max_tokens: 16000,
-      betas: ["server-side-fallback-2026-07-01"],
-      fallbacks: "default",
+      ...(WITH_FALLBACKS.has(model) ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const } : {}),
       output_config: { effort: "high", format: betaZodOutputFormat(schema) },
       system: [{ type: "text", text: system, cache_control: { type: "ephemeral" } }],
       messages: [{ role: "user", content: prompt }],

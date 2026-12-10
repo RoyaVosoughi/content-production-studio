@@ -63,15 +63,19 @@ async function askModel(apiKey: string, model: string, system: string, prompt: s
   return answer;
 }
 
-/** Tries each free model in turn, so one busy or silent model doesn't fail the whole step. */
-async function requestAnswer(apiKey: string, system: string, prompt: string): Promise<string> {
-  // One model, or several separated by commas to try in that order.
+/** The free models to try when none is picked: OPENROUTER_MODEL (comma separated), or the list above. */
+function defaultModels(): string[] {
   const configured = (process.env.OPENROUTER_MODEL ?? "")
     .split(",")
     .map((model) => model.trim())
     .filter(Boolean);
+  return configured.length > 0 ? configured : FREE_MODELS;
+}
+
+/** Tries each model in turn, so one busy or silent model doesn't fail the whole step. */
+async function requestAnswer(apiKey: string, models: string[], system: string, prompt: string): Promise<string> {
   const misses: Miss[] = [];
-  for (const model of configured.length > 0 ? configured : FREE_MODELS) {
+  for (const model of models) {
     const result = await askModel(apiKey, model, system, prompt);
     if (typeof result === "string") return result;
     console.error(`OpenRouter: ${model} gave no answer (${result.reason}): ${result.detail}`);
@@ -89,7 +93,8 @@ async function requestAnswer(apiKey: string, system: string, prompt: string): Pr
   throw new AiUnavailableError("None of the free AI models answered, so nothing was saved. Please try again in a few minutes.", "busy");
 }
 
-export const openRouterJson: GenerateJson = async (system, prompt, schema) => {
+/** Asks one OpenRouter model, or the free ones in turn when none is given, for JSON matching the schema. */
+export const openRouterModelJson = (model?: string): GenerateJson => async (system, prompt, schema) => {
   const apiKey = process.env.OPENROUTER_API_KEY;
   if (!apiKey) throw new AiUnavailableError("No OPENROUTER_API_KEY is set.", "offline");
   const shape = JSON.stringify(z.toJSONSchema(schema));
@@ -97,7 +102,7 @@ export const openRouterJson: GenerateJson = async (system, prompt, schema) => {
 
   // One retry, because free models sometimes return malformed JSON. Each attempt counts toward the daily limit.
   for (let attempt = 0; attempt < 2; attempt++) {
-    const answer = await requestAnswer(apiKey, system, fullPrompt);
+    const answer = await requestAnswer(apiKey, model ? [model] : defaultModels(), system, fullPrompt);
     try {
       return schema.parse(extractJson(answer));
     } catch {
@@ -106,3 +111,6 @@ export const openRouterJson: GenerateJson = async (system, prompt, schema) => {
   }
   throw new AiUnavailableError("The free AI model's answer was unusable, so nothing was saved. Please try again.", "busy");
 };
+
+/** The free models in turn. */
+export const openRouterJson: GenerateJson = openRouterModelJson();

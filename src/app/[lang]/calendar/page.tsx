@@ -3,12 +3,13 @@ import { cancelScheduleAction, saveWeekPlanAction, scheduleWeekAction, scheduleP
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { loadWeek } from "@/lib/calendar";
 import type { Strings } from "@/lib/i18n";
-import { uiLocale, type UiLanguage } from "@/lib/language";
-import { platformLabel, TEXT_PLATFORMS } from "@/lib/platforms";
+import { textDirection, uiLocale, type UiLanguage } from "@/lib/language";
+import { isPlatform, platformLabel, TEXT_PLATFORMS } from "@/lib/platforms";
 import type { ReadyPost, Slot } from "@/lib/plan-week";
 import { localTimeValue } from "@/lib/schedule";
 import { scheduleLabel } from "@/lib/schedule-time";
 import { readyPage } from "@/lib/view";
+import { ideasToWrite } from "@/lib/weekly";
 
 export const dynamic = "force-dynamic";
 
@@ -47,9 +48,9 @@ function SlotCard({ slot, ui, t }: { slot: Slot; ui: UiLanguage; t: Strings }) {
         {head(scheduleLabel(slot.at, ui), "bg-mist text-ink-soft")}
         <p className="mt-1 text-sm text-ink-soft">
           {c.empty}{" "}
-          <Link href={`/${ui}`} className="text-cobalt underline underline-offset-2">
+          <a href="#ideas" className="text-cobalt underline underline-offset-2">
             {c.writeMore}
-          </Link>
+          </a>
         </p>
       </div>
     );
@@ -108,9 +109,19 @@ export default async function CalendarPage({
   const c = t.calendar;
   const week = Math.max(0, Math.min(MAX_WEEKS_AHEAD, Math.round(Number(weekParam)) || 0));
   const firstDay = lang === "fa" ? 6 : 1;
-  const { plan, days, unplaced } = await loadWeek(db, view, firstDay, week);
-  const suggestions = days.reduce((count, day) => count + day.slots.filter((slot) => slot.kind === "suggested").length, 0);
+  const [{ plan, days, unplaced }, waitingIdeas] = await Promise.all([loadWeek(db, view, firstDay, week), ideasToWrite(db, view, 3)]);
+  const slots = days.flatMap((day) => day.slots);
+  const suggestions = slots.filter((slot) => slot.kind === "suggested").length;
+  const emptySlots = slots.filter((slot) => slot.kind === "empty").length;
+  const booked = slots.filter((slot) => slot.kind === "fixed").length;
   const today = new Date();
+  const list = (items: string[]) => items.join(lang === "fa" ? "، " : ", ");
+  /** Channels the pattern wanted on a day whose slot time has gone by with nothing posted on them. */
+  const passedChannels = (date: Date, onDay: Slot[]) => {
+    const [hour, minute] = plan.time.split(":").map(Number);
+    if (new Date(date.getFullYear(), date.getMonth(), date.getDate(), hour, minute) > today) return [];
+    return plan.days[date.getDay()].filter(isPlatform).filter((platform) => !onDay.some((slot) => slot.platform === platform));
+  };
   const weekdays = Array.from({ length: 7 }, (_, offset) => (firstDay + offset) % 7);
   const weekdayName = (day: number) =>
     new Intl.DateTimeFormat(uiLocale(lang), { weekday: "long" }).format(new Date(2024, 0, 7 + day));
@@ -157,13 +168,28 @@ export default async function CalendarPage({
             <p className="min-w-0 flex-1 text-sm text-ink-soft">{c.scheduleAllHint}</p>
           </ActionForm>
         ) : (
-          <p className="text-sm text-ink-soft">{c.noSuggestions}</p>
+          <p className="text-sm text-ink-soft">{emptySlots > 0 ? c.noSuggestionsEmpty : booked > 0 ? c.allBooked : c.noSuggestions}</p>
         )}
+        <ul className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-xs text-ink-soft">
+          {(
+            [
+              ["bg-amber/20 text-amber-deep", c.legendScheduled, c.legendScheduledMeaning],
+              ["bg-cobalt/20 text-periwinkle", c.legendSuggested, c.legendSuggestedMeaning],
+              ["border border-dashed border-mist text-ink-soft", c.legendEmpty, c.legendEmptyMeaning],
+            ] as const
+          ).map(([tone, name, meaning]) => (
+            <li key={name} className="flex items-center gap-1.5">
+              <span className={`rounded-full px-2 py-0.5 font-semibold ${tone}`}>{name}</span>
+              {meaning}
+            </li>
+          ))}
+        </ul>
       </div>
 
       <ol className="mt-6 grid gap-3 md:grid-cols-2 xl:grid-cols-3" data-calendar>
         {days.map((day) => {
           const isToday = day.date.toDateString() === today.toDateString();
+          const passed = passedChannels(day.date, day.slots);
           return (
             <li key={day.date.toISOString()} className={`rounded-xl border p-4 ${isToday ? "border-cobalt" : "border-mist"} ${day.past ? "opacity-60" : ""}`}>
               <h2 className="flex items-baseline justify-between gap-2 font-display text-lg font-semibold">
@@ -171,16 +197,50 @@ export default async function CalendarPage({
                 {isToday && <span className="label">{c.today}</span>}
               </h2>
               <div className="mt-3 space-y-2">
-                {day.slots.length === 0 ? (
-                  <p className="text-sm text-ink-soft">{c.restDay}</p>
-                ) : (
-                  day.slots.map((slot, index) => <SlotCard key={`${slot.platform}-${index}`} slot={slot} ui={lang} t={t} />)
+                {day.slots.map((slot, index) => (
+                  <SlotCard key={`${slot.platform}-${index}`} slot={slot} ui={lang} t={t} />
+                ))}
+                {passed.length > 0 && (
+                  <p className="text-sm text-ink-soft" data-slot="passed">
+                    {c.slotPassed.replace("{time}", plan.time).replace("{channels}", list(passed.map((platform) => platformLabel(platform, lang))))}
+                  </p>
                 )}
+                {day.slots.length === 0 && passed.length === 0 && <p className="text-sm text-ink-soft">{c.restDay}</p>}
               </div>
             </li>
           );
         })}
       </ol>
+
+      {emptySlots > 0 && (
+        <section className="mt-10" id="ideas">
+          <h2 className="font-display text-2xl font-semibold">{c.ideasTitle}</h2>
+          {waitingIdeas.length > 0 ? (
+            <>
+              <p className="mt-1 max-w-2xl text-sm text-ink-soft">{c.ideasHint}</p>
+              <ul className="mt-4 space-y-2">
+                {waitingIdeas.map((idea) => (
+                  <li key={idea.id} className="rounded-lg bg-paper p-3">
+                    <span className="label block">
+                      <bdi>{idea.pillar}</bdi>
+                    </span>
+                    <Link href={`/${lang}/ideas/${idea.id}`} className="font-medium hover:text-cobalt" dir={textDirection(idea.language)}>
+                      {idea.title}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : (
+            <p className="mt-1 max-w-2xl text-sm text-ink-soft">
+              {c.noIdeas}{" "}
+              <Link href={`/${lang}`} className="text-cobalt underline underline-offset-2">
+                {c.findIdeas}
+              </Link>
+            </p>
+          )}
+        </section>
+      )}
 
       {unplaced.length > 0 && (
         <section className="mt-10">

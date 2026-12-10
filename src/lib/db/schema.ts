@@ -432,6 +432,8 @@ export const teamSettings = pgTable("team_settings", {
   lastLearnSummary: jsonb("last_learn_summary").$type<{ en: string; fa: string }>(),
   /** Your weekly posting pattern for the calendar. Null until you change the default. */
   weekPlan: jsonb("week_plan").$type<WeekPlan>(),
+  /** The model each team member asks first, picked on the Connections page. Missing means automatic. */
+  aiModels: jsonb("ai_models").$type<Record<string, string>>(),
 });
 
 /** Which channels go out on each weekday (0 is Sunday), at what time, and how far apart one idea's posts are. */
@@ -693,6 +695,7 @@ CREATE TABLE IF NOT EXISTS team_settings (
   last_learn_summary jsonb
 );
 ALTER TABLE team_settings ADD COLUMN IF NOT EXISTS week_plan jsonb;
+ALTER TABLE team_settings ADD COLUMN IF NOT EXISTS ai_models jsonb;
 CREATE TABLE IF NOT EXISTS ai_usage (
   day text NOT NULL,
   model text NOT NULL,

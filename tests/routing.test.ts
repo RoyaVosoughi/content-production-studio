@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { interactionText } from "@/lib/ai/gemini";
-import { modelChain } from "@/lib/ai/routing";
+import { isModelChoice, modelChain } from "@/lib/ai/routing";
 
 const KEYS = ["GEMINI_API_KEY", "OPENROUTER_API_KEY", "ANTHROPIC_API_KEY", "CLAUDE_AGENTS", "GEMINI_WRITER_MODEL", "GEMINI_LIGHT_MODEL"];
 let saved: Record<string, string | undefined>;
@@ -19,7 +19,8 @@ afterEach(() => {
   vi.resetModules();
 });
 
-const names = (task: Parameters<typeof modelChain>[0]) => modelChain(task).map((step) => `${step.provider}:${step.model}`);
+const names = (task: Parameters<typeof modelChain>[0], choice?: Parameters<typeof modelChain>[1]) =>
+  modelChain(task, choice).map((step) => `${step.provider}:${step.model}`);
 
 describe("which model each team member uses", () => {
   it("writers try Gemini Flash, then Flash-Lite, then OpenRouter's free models", () => {
@@ -38,7 +39,7 @@ describe("which model each team member uses", () => {
     process.env.GEMINI_API_KEY = "g";
     expect(names("editor")[0]).toBe("gemini:gemini-3.8-flash");
     process.env.ANTHROPIC_API_KEY = "a";
-    expect(names("editor")[0]).toBe("claude:claude");
+    expect(names("editor")[0]).toBe("claude:claude-opus-5-5");
     expect(names("linkedin")[0]).toBe("gemini:gemini-3.8-flash");
   });
 
@@ -47,7 +48,7 @@ describe("which model each team member uses", () => {
     process.env.CLAUDE_AGENTS = "";
     expect(names("editor")).toEqual([]);
     process.env.CLAUDE_AGENTS = "storyteller, editor";
-    expect(names("storyteller")).toEqual(["claude:claude"]);
+    expect(names("storyteller")).toEqual(["claude:claude-opus-5-5"]);
   });
 
   it("model names can be changed in .env.local", () => {
@@ -55,6 +56,41 @@ describe("which model each team member uses", () => {
     process.env.GEMINI_WRITER_MODEL = "gemini-flash-latest";
     process.env.GEMINI_LIGHT_MODEL = "gemini-flash-latest";
     expect(names("scout")).toEqual(["gemini:gemini-flash-latest"]);
+  });
+
+  it("a picked model goes first, with the free models behind it", () => {
+    process.env.GEMINI_API_KEY = "g";
+    process.env.OPENROUTER_API_KEY = "o";
+    expect(names("linkedin", "openrouter")).toEqual(["openrouter:free", "gemini:gemini-3.8-flash", "gemini:gemini-3.5-flash-lite"]);
+    expect(names("linkedin", "gemini-light")).toEqual(["gemini:gemini-3.5-flash-lite", "gemini:gemini-3.8-flash", "openrouter:free"]);
+    expect(names("manager", "gemini-writer")).toEqual(["gemini:gemini-3.8-flash", "gemini:gemini-3.5-flash-lite", "openrouter:free"]);
+  });
+
+  it("Claude can be picked for anyone, and picking another model takes it away from the editor", () => {
+    process.env.GEMINI_API_KEY = "g";
+    process.env.ANTHROPIC_API_KEY = "a";
+    expect(names("linkedin", "claude")).toEqual(["claude:claude-opus-5-5", "gemini:gemini-3.8-flash", "gemini:gemini-3.5-flash-lite"]);
+    expect(names("editor", "gemini-writer")).toEqual(["gemini:gemini-3.8-flash", "gemini:gemini-3.5-flash-lite"]);
+  });
+
+  it("any listed model can be picked by name", () => {
+    process.env.GEMINI_API_KEY = "g";
+    process.env.OPENROUTER_API_KEY = "o";
+    process.env.ANTHROPIC_API_KEY = "a";
+    expect(names("scout", "gemini:gemini-2.5-pro")).toEqual(["gemini:gemini-2.5-pro", "gemini:gemini-3.8-flash", "gemini:gemini-3.5-flash-lite", "openrouter:free"]);
+    expect(names("coach", "openrouter:google/gemma-4-31b-it:free")).toEqual(["openrouter:google/gemma-4-31b-it:free", "gemini:gemini-3.5-flash-lite", "openrouter:free"]);
+    expect(names("blogger", "claude:claude-sonnet-5-5")[0]).toBe("claude:claude-sonnet-5-5");
+  });
+
+  it("ignores a pick it can't read", () => {
+    process.env.GEMINI_API_KEY = "g";
+    for (const bad of ["", "mystery:model", "gemini:", "gemini:has spaces"]) expect(isModelChoice(bad)).toBe(false);
+    expect(names("manager", "mystery:model")).toEqual(["gemini:gemini-3.5-flash-lite"]);
+  });
+
+  it("a pick without its key falls back to the automatic line", () => {
+    process.env.GEMINI_API_KEY = "g";
+    expect(names("scout", "claude")).toEqual(["gemini:gemini-3.8-flash", "gemini:gemini-3.5-flash-lite"]);
   });
 
   it("works with only OpenRouter, as before", () => {
@@ -83,8 +119,9 @@ describe("falling back when a free allowance runs out", () => {
   const geminiAnswer = (text: string) =>
     new Response(JSON.stringify({ status: "completed", steps: [{ type: "model_output", content: [{ type: "text", text }] }] }), { status: 200 });
 
-  async function routed() {
+  async function routed(choices: Record<string, string> = {}) {
     vi.doMock("@/lib/ai/usage", () => ({ recordRequest: async () => {} }));
+    vi.doMock("@/lib/ai/model-choices", () => ({ modelChoices: async () => choices }));
     return (await import("@/lib/ai/routing")).routedJson;
   }
 
@@ -99,6 +136,18 @@ describe("falling back when a free allowance runs out", () => {
     const routedJson = await routed();
     await expect(routedJson("linkedin")("system", "prompt", schema)).resolves.toEqual({ ok: true });
     expect(asked).toEqual(["gemini-3.8-flash", "gemini-3.5-flash-lite"]);
+  });
+
+  it("asks the saved pick first", async () => {
+    process.env.GEMINI_API_KEY = "g";
+    const asked: string[] = [];
+    vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+      asked.push(JSON.parse(String(init.body)).model as string);
+      return geminiAnswer('{"ok":true}');
+    });
+    const routedJson = await routed({ linkedin: "gemini-light" });
+    await expect(routedJson("linkedin")("system", "prompt", schema)).resolves.toEqual({ ok: true });
+    expect(asked).toEqual(["gemini-3.5-flash-lite"]);
   });
 
   it("stops at once on a wrong key instead of trying other models", async () => {
@@ -157,5 +206,35 @@ describe("falling back when a free allowance runs out", () => {
   it("asks for a key when none is set", async () => {
     const routedJson = await routed();
     await expect(routedJson("scout")("system", "prompt", schema)).rejects.toThrow(/GEMINI_API_KEY/);
+  });
+});
+
+describe("the models you can pick from", () => {
+  it("lists Gemini's writing models and OpenRouter's free text models", async () => {
+    process.env.GEMINI_API_KEY = "g";
+    process.env.OPENROUTER_API_KEY = "o";
+    vi.stubGlobal("fetch", async (url: string) => {
+      if (url.includes("googleapis")) {
+        return Response.json({
+          models: [
+            { name: "models/gemini-3.8-flash", displayName: "Gemini 3.8 Flash", supportedGenerationMethods: ["generateContent"] },
+            { name: "models/gemini-3.8-flash-tts", displayName: "TTS", supportedGenerationMethods: ["generateContent"] },
+            { name: "models/gemini-embedding-2", displayName: "Embedding", supportedGenerationMethods: ["embedContent"] },
+          ],
+        });
+      }
+      return Response.json({
+        data: [
+          { id: "google/gemma-4-31b-it:free", name: "Gemma 4 31B (free)", architecture: { output_modalities: ["text"] } },
+          { id: "google/lyria-3-pro-preview", name: "Lyria", architecture: { output_modalities: ["text", "audio"] } },
+          { id: "anthropic/paid-model", name: "Paid", architecture: { output_modalities: ["text"] } },
+        ],
+      });
+    });
+    const { modelLists } = await import("@/lib/ai/model-list");
+    const lists = await modelLists(Number.MAX_SAFE_INTEGER);
+    expect(lists.gemini.map((option) => option.model)).toEqual(["gemini-3.8-flash"]);
+    expect(lists.openrouter.map((option) => option.model)).toEqual(["google/gemma-4-31b-it:free"]);
+    expect(lists.claude.length).toBeGreaterThan(0);
   });
 });
