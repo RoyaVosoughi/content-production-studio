@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import type { ScoutJobStatus } from "@/lib/scout-job";
 
-type Job = { id: string; status: ScoutJobStatus; count: number; error: string | null; startedAt: number; endedAt: number | null };
+type Job = { id: string; kind?: "ideas" | "news"; status: ScoutJobStatus; count: number; error: string | null; startedAt: number; endedAt: number | null };
 
 export type ScoutProgressText = {
   working: string;
@@ -12,6 +12,7 @@ export type ScoutProgressText = {
   stopping: string;
   stopped: string;
   done: string;
+  doneNews: string;
   failed: string;
   dismiss: string;
 };
@@ -83,7 +84,7 @@ export function ScoutProgress({ initial, text }: { initial: Job | null; text: Sc
   }
 
   const message =
-    job.status === "done" ? text.done.replace("{count}", String(job.count)) : job.status === "stopped" ? text.stopped : `${text.failed} ${job.error ?? ""}`;
+    job.status === "done" ? (job.kind === "news" ? text.doneNews : text.done).replace("{count}", String(job.count)) : job.status === "stopped" ? text.stopped : `${text.failed} ${job.error ?? ""}`;
   return (
     <div
       role={job.status === "failed" ? "alert" : "status"}

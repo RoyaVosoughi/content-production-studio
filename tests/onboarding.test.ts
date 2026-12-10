@@ -28,7 +28,7 @@ describe("the steps through the studio", () => {
     expect(nextStep(await studioProgress(db, "en", "en"))).toMatchObject({ id: "setup", href: "/en/setup" });
 
     await saveProfile(db, { ...EXAMPLE_PROFILE, languages: ["en"] });
-    expect(nextStep(await studioProgress(db, "en", "en"))).toMatchObject({ id: "brand", href: "/en/brand" });
+    expect(nextStep(await studioProgress(db, "en", "en"))).toMatchObject({ id: "scout", href: "/en/scout" });
 
     await saveBrandKit(db, "en", EXAMPLE_BRAND.en);
     expect(nextStep(await studioProgress(db, "en", "en"))).toMatchObject({ id: "idea", href: "/en" });

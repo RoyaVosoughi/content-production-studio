@@ -27,7 +27,7 @@ export function HeroArt({ language }: { language: UiLanguage }) {
 const ARTS: Partial<Record<SectionId, (props: { language: UiLanguage }) => React.ReactNode>> = {
   team: NodeGraph,
   results: Radar,
-  brand: Spotlight,
+  scout: Spotlight,
   connections: Vault,
   setup: Orbit,
 };

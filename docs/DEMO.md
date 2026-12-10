@@ -32,11 +32,12 @@ English and Farsi. Every name, number and link in the sample data is invented, a
 
 ## Step by step
 
-### 1. Brand Kit (30 seconds)
+### 1. Scout: brand and news (45 seconds)
 
-Click **Brand Kit**.
+Click **Scout**.
 
-- Point at the positioning, audience, three pillars and the voice guide.
+- Under the brand summary, click **Edit** and point at the positioning, audience, three pillars and the voice guide.
+- Close it, then show this week's news: the scout's suggested channel on each item, and send one to a queue.
 - Say: *"Everything the team writes follows this page. It's set up once, per language."*
 - Switch the content language to Farsi in the side menu to show the second kit, then back to English.
 

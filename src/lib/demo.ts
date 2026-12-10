@@ -6,6 +6,7 @@ import {
   agentSignals,
   brandKits,
   ideas,
+  newsItems,
   pieces,
   pieceVersions,
   postResults,
@@ -760,6 +761,51 @@ export async function seedDemo(db: Db, now = new Date()): Promise<boolean> {
       fa: "از ۱۱ نشانه ۴ درس گرفت: شروع با داستان در لینکدین و اینستاگرام همچنان برنده است، تیترهای کوتاه کاور بیشتر ذخیره می‌شوند و ایده‌های قیمت‌گذاری یک مثال واقعی کافه لازم دارند.",
     },
   });
+
+  // Step 1: this morning's news on the Scout page, one item already sent to a queue.
+  const NEWS = [
+    {
+      key: "assistant",
+      suggested: "reels",
+      importance: 5,
+      routes: [],
+      en: ["A free assistant now answers café reviews", "A new tool drafts replies to online reviews in the owner's tone. The owner approves each one before it goes out.", "It saves an evening a week, as long as you still read every reply."],
+      fa: ["دستیار رایگانی که به نظرهای کافه جواب می‌دهد", "ابزاری تازه جواب نظرهای آنلاین را با لحن صاحب کافه می‌نویسد و هر جواب قبل از ارسال تأیید می‌شود.", "هفته‌ای یک شب وقت آزاد می‌کند، به شرطی که هنوز همه‌ی جواب‌ها را بخوانید."],
+    },
+    {
+      key: "flour",
+      suggested: "linkedin",
+      importance: 4,
+      routes: ["linkedin"],
+      en: ["Flour prices are expected to rise this winter", "Suppliers are warning bakeries about higher flour prices in the coming months.", "Raise one price on purpose before the costs force you to raise all of them."],
+      fa: ["پیش‌بینی گران‌شدن آرد در زمستان", "تأمین‌کننده‌ها به نانوایی‌ها درباره‌ی گران‌شدن آرد در ماه‌های آینده هشدار داده‌اند.", "یک قیمت را آگاهانه بالا ببرید، قبل از این‌که هزینه‌ها مجبورتان کنند همه را بالا ببرید."],
+    },
+    {
+      key: "hours",
+      suggested: "story",
+      importance: 2,
+      routes: [],
+      en: ["Maps now shows when a café is quiet", "A map update shows the quiet hours of local businesses.", "Turn your quiet hour into an offer, and say it out loud."],
+      fa: ["نقشه حالا ساعت‌های خلوت کافه را نشان می‌دهد", "به‌روزرسانی تازه‌ی نقشه ساعت‌های خلوت کسب‌وکارهای محلی را نشان می‌دهد.", "ساعت خلوت را به یک پیشنهاد تبدیل کنید و بلند اعلامش کنید."],
+    },
+  ];
+  await db.insert(newsItems).values(
+    NEWS.flatMap((item) =>
+      (["en", "fa"] as const).map((language) => ({
+        language,
+        url: `https://example.com/news/this-week/${item.key}`,
+        title: item[language][0],
+        publishedDate: at(1).toISOString(),
+        excerpt: item[language][1],
+        summary: item[language][1],
+        angle: item[language][2],
+        importance: item.importance,
+        suggested: item.suggested,
+        routes: item.routes,
+        createdAt: at(0, 8, 20),
+      })),
+    ),
+  );
 
   await db.insert(scoutRuns).values({
     language: "en",

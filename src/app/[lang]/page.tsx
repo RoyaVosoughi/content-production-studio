@@ -18,7 +18,7 @@ export default async function StudioPage({ params }: { params: Promise<{ lang: s
   const { ui: lang, t, view, db, profile, languages } = await readyPage(param);
   const job = currentScoutJob();
   const steps = await studioProgress(db, lang, view);
-  const brandReady = steps.find((step) => step.id === "brand")!.done;
+  const brandReady = steps.find((step) => step.id === "scout")!.done;
   const hasSources = (await getBrandKit(db, view)).sources.length > 0;
 
   const missingKeys = [
@@ -39,7 +39,7 @@ export default async function StudioPage({ params }: { params: Promise<{ lang: s
             <li>{t.welcomeStep3}</li>
           </ol>
           <div className="mt-5 flex flex-wrap items-center gap-3">
-            <Link href={`/${lang}/brand`} className="btn btn-primary">
+            <Link href={`/${lang}/scout#brand`} className="btn btn-primary">
               {t.welcomeStart}
             </Link>
             <Link href={`/${lang}/guide`} className="text-sm font-medium text-cobalt underline-offset-4 hover:underline">
@@ -49,6 +49,9 @@ export default async function StudioPage({ params }: { params: Promise<{ lang: s
         </section>
       )}
       <ScoutProgress initial={job} text={scoutProgressText(t)} />
+      <Link href={`/${lang}/scout`} className="mb-6 block rounded-xl border border-mist p-4 text-sm font-medium text-cobalt hover:border-cobalt hover:bg-paper" data-news-link>
+        {t.newsLink}
+      </Link>
       <ActionForm action={generateIdeasAction} resetOnSuccess className="ask-box">
         <input type="hidden" name="language" value={view} />
         <input type="hidden" name="ui" value={lang} />
@@ -76,7 +79,7 @@ export default async function StudioPage({ params }: { params: Promise<{ lang: s
               {t.onlyMySources}
             </label>
           ) : (
-            <Link href={`/${lang}/brand#sources`} className="text-sm text-ink-soft underline underline-offset-2 hover:text-cobalt">
+            <Link href={`/${lang}/scout?kit=open#sources`} className="text-sm text-ink-soft underline underline-offset-2 hover:text-cobalt">
               {t.addSources}
             </Link>
           )}

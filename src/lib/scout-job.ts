@@ -13,6 +13,8 @@ export type ScoutJobStatus = "running" | "done" | "failed" | "stopped";
 
 export type ScoutJob = {
   id: string;
+  /** What is being searched for: the studio's ideas, or the Scout page's news. */
+  kind: "ideas" | "news";
   language: Language;
   status: ScoutJobStatus;
   /** How many ideas were saved, once done. */
@@ -59,10 +61,12 @@ export function startScoutJob(
   run: (stopIfAsked: () => void) => Promise<number>,
   describe: (error: unknown) => string,
   onFinish?: () => void,
+  kind: ScoutJob["kind"] = "ideas",
 ): ScoutJob | null {
   if (scoutIsRunning()) return null;
   const job: ScoutJob = {
     id: crypto.randomUUID(),
+    kind,
     language,
     status: "running",
     count: 0,
@@ -147,6 +151,7 @@ export async function recoverCutOffScout(dir = DATA_DIR()): Promise<boolean> {
   }
   store.__studioScoutJob = {
     id: crypto.randomUUID(),
+    kind: "ideas",
     language: (typeof note.language === "string" ? note.language : "en") as Language,
     status: "failed",
     count: 0,

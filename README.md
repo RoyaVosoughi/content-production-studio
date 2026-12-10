@@ -7,6 +7,7 @@ A personal-brand content production studio that runs on your own computer. It fi
 Nothing is published without your click, and every approval is tied to the exact version you saw.
 
 - **Your brand, your voice.** On the Setup page you add your name, languages, accounts, website and colours. A Brand Kit per language (positioning, audience, pillars, voice guide, samples) shapes every prompt.
+- **Scout first.** Step 1, before the studio: collect the week's news from your topics, sources and pasted links, drop repeats and what doesn't fit your brand, and send each item to a Blog, LinkedIn, Story, Carousel, Reels or Telegram queue.
 - **One or two languages.** Write in any one of 15 languages, or a pair. With two, every idea and post is written in the main language first, then adapted into the second, as a native writer would phrase it rather than as a word-for-word translation.
 - **An AI team.** Nine writers, each with one job, plus a manager that checks first drafts and a coach that turns your edits and decisions into lessons. You can give each member its own instructions.
 - **Posting.** Telegram, LinkedIn, Instagram and your website, through their official APIs, or by hand (copy, download, then record that you posted) wherever a connection isn't set up.
@@ -39,7 +40,7 @@ Open http://127.0.0.1:3002. The studio starts on **Setup**:
 2. For each language: one line on what you do, and your name if it's written differently (for example in another alphabet).
 3. Optionally, your account names, your website, and colours for slides and videos.
 
-Next, fill in the **Brand Kit** for each language. Ideas follow it closely, so the more real writing samples you paste, the more the studio sounds like you.
+Next, on the **Scout** page, fill in the **Brand Kit** for each language. Ideas follow it closely, so the more real writing samples you paste, the more the studio sounds like you.
 
 Keys: [OpenRouter](https://openrouter.ai/keys) (free models) or an Anthropic key, plus [Tavily](https://app.tavily.com) for news search. Every other setting is optional and explained in `.env.example`.
 
@@ -145,6 +146,7 @@ Where things are:
 
 - `src/lib/profile.ts`: who the studio works for (Setup)
 - `src/lib/language.ts`: interface and content languages
+- `src/lib/news.ts`: the Scout page's news, analysis and channel queues
 - `src/lib/studio.ts`: ideas, scenarios, approval and versions
 - `src/lib/content.ts`: platform posts, and the approve-and-post rules that prevent double posting
 - `src/lib/ai/writer.ts`: every prompt. `{OWNER}` is replaced with your name

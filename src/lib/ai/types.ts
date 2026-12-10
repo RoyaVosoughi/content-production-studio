@@ -29,6 +29,21 @@ export const IdeaTextSchema = IdeaDraftSchema.omit({ sourceUrls: true, buildsOn:
 export type IdeaText = z.infer<typeof IdeaTextSchema>;
 export const IdeaTextBatchSchema = z.object({ ideas: z.array(IdeaTextSchema) });
 
+/** The scout's reading of one news item, matched back to it by number. */
+export const NewsAnalysisSchema = z.object({
+  number: z.number().describe("The number of the item, copied from the list"),
+  relevant: z.boolean().describe("false when it doesn't fit the Brand Kit's audience and pillars, or repeats another item's story"),
+  title: z.string().describe("A short, plain headline in the language of the work"),
+  summary: z.string().describe("Two or three sentences on what happened, using only the item's own text"),
+  importance: z.number().describe("1 to 5: how much this matters to the author's audience this week"),
+  angle: z.string().describe("The author's specific point of view on it. One sentence"),
+  channel: z.string().describe("The best channel for it: blog, linkedin, story, carousel, reels or telegram"),
+});
+export type NewsAnalysis = z.infer<typeof NewsAnalysisSchema>;
+export const NewsBatchSchema = z.object({ items: z.array(NewsAnalysisSchema) });
+
+export type NewsCandidate = { number: number; title: string; url: string; content: string; publishedDate: string | null; pasted: boolean };
+
 export const ScenarioSchema = z.object({
   title: z.string(),
   hook: z.string(),
@@ -287,6 +302,18 @@ export interface WritingModel {
     },
   ): Promise<IdeaDraft[]>;
   adaptIdeas(context: WritingContext, input: { ideas: IdeaText[] }): Promise<IdeaText[]>;
+  /** The scout filters and analyses collected news, or redoes one item with your feedback. */
+  analyseNews(
+    context: WritingContext,
+    input: {
+      items: NewsCandidate[];
+      focus: string;
+      /** What was strong and weak lately, for the scout to weigh. */
+      actionPlan: string[];
+      today: string;
+      revise?: { previous: unknown; request: string };
+    },
+  ): Promise<NewsAnalysis[]>;
   reviseIdea(context: WritingContext, input: { idea: IdeaDraft; request: string }): Promise<IdeaDraft>;
   adaptScenario(context: WritingContext, input: { scenario: ScenarioContent }): Promise<ScenarioContent>;
   /** The scenario, and in the same request the writer's advice on which channels fit it. */

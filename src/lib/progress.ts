@@ -6,11 +6,11 @@ import { getProfile } from "./profile";
 import { getBrandKit } from "./studio";
 
 /**
- * The path through the studio, as steps you can see: who you are, your brand, an idea, its scenario,
+ * The path through the studio, as steps you can see: who you are, the scout (your brand and the week's news), an idea, its scenario,
  * its posts, then publishing. Each step is done once you've done it at least once, and links to where
  * you'd do it next, so there is always one clear next step.
  */
-export const STEP_IDS = ["setup", "brand", "idea", "scenario", "posts", "publish"] as const;
+export const STEP_IDS = ["setup", "scout", "idea", "scenario", "posts", "publish"] as const;
 export type StepId = (typeof STEP_IDS)[number];
 export type Step = { id: StepId; done: boolean; href: string };
 
@@ -50,7 +50,7 @@ export async function studioProgress(db: Db, ui: UiLanguage, view: Language): Pr
 
   return [
     { id: "setup", done: true, href: `/${ui}/setup` },
-    { id: "brand", done: !kit.isDraft, href: `/${ui}/brand` },
+    { id: "scout", done: !kit.isDraft, href: `/${ui}/scout` },
     { id: "idea", done: ids.length > 0, href: `/${ui}` },
     {
       id: "scenario",

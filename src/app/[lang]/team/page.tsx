@@ -44,7 +44,7 @@ export default async function TeamPage({ params }: { params: Promise<{ lang: str
 
       <p className="mt-4 max-w-2xl rounded-lg border-s-4 border-cobalt bg-paper p-3 text-sm">
         {t.teamSkillsNote}{" "}
-        <Link href={`/${lang}/brand#team-rules`} className="text-cobalt underline underline-offset-2">
+        <Link href={`/${lang}/scout?kit=open#team-rules`} className="text-cobalt underline underline-offset-2">
           {t.teamRulesLink}
         </Link>
       </p>

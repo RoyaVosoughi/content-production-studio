@@ -11,6 +11,7 @@ import * as content from "@/lib/content";
 import { getDb } from "@/lib/db/client";
 import type { EditPlan } from "@/lib/db/schema";
 import { savePhoto } from "@/lib/media";
+import * as news from "@/lib/news";
 import { StudioError } from "@/lib/errors";
 import { STRINGS } from "@/lib/i18n";
 import { isContentLanguage, isUiLanguage, uiLocale, type Language, type UiLanguage } from "@/lib/language";
@@ -157,6 +158,51 @@ export async function generateIdeasAction(_: ActionState, form: FormData): Promi
     return { error: messageFor(error) };
   }
   redirect(`/${uiFrom(form)}/map?agent=scout#agent-card`);
+}
+
+/** Step 1: collects and analyses news in the background, from your topics, sources and pasted links. */
+export async function collectNewsAction(_: ActionState, form: FormData): Promise<ActionState> {
+  try {
+    const input = text(form, "focus");
+    if (input.length > MAX_REQUEST_LENGTH) throw new StudioError("Please shorten your request.");
+    const language = languageFrom(form);
+    if (scoutIsRunning()) throw new StudioError(SCOUT_BUSY);
+    await noteScoutRunning(language);
+    const job = startScoutJob(
+      language,
+      async (stopIfAsked) => news.collectNews(await studio.defaultDeps(), language, input, stopIfAsked),
+      messageFor,
+      () => {
+        void clearScoutNote().catch((error) => console.error("Couldn't clear the search note:", error));
+        void studio.learnInBackground();
+      },
+      "news",
+    );
+    if (!job) throw new StudioError(SCOUT_BUSY);
+  } catch (error) {
+    return { error: messageFor(error) };
+  }
+  revalidatePath("/", "layout");
+  // A fresh address, so the progress panel starts again with the new search.
+  redirect(`/${uiFrom(form)}/scout?run=${Date.now()}`);
+}
+
+export async function routeNewsAction(_: ActionState, form: FormData) {
+  return perform(async () => {
+    await news.toggleRoute(await getDb(), text(form, "newsId"), text(form, "channel"));
+  });
+}
+
+export async function reanalyseNewsAction(_: ActionState, form: FormData) {
+  return perform(async () => {
+    await news.reanalyseNews(await studio.defaultDeps(), text(form, "newsId"), requestFrom(form));
+  });
+}
+
+export async function saveNewsEditAction(_: ActionState, form: FormData) {
+  return perform(async () => {
+    await news.saveNewsEdit(await getDb(), text(form, "newsId"), { summary: text(form, "summary"), angle: text(form, "angle") });
+  });
 }
 
 export async function refineIdeaAction(_: ActionState, form: FormData) {
@@ -649,7 +695,7 @@ export async function saveBrandKitAction(_: ActionState, form: FormData) {
     });
   });
   // The form is rebuilt from the saved kit, so the "saved" note and the next step travel in the address.
-  if (!state && form.has("ui")) redirect(`/${uiFrom(form)}/brand?saved=1`);
+  if (!state && form.has("ui")) redirect(`/${uiFrom(form)}/scout?saved=1#brand`);
   return state;
 }
 
@@ -722,7 +768,7 @@ export async function saveBrandSetupAction(_: ActionState, form: FormData) {
       if (!general.both.trim()) await team.saveInstructions(db, team.GENERAL, { both: about, byLanguage: general.byLanguage });
     }
   });
-  if (!state && form.has("ui")) redirect(`/${uiFrom(form)}/brand?saved=1`);
+  if (!state && form.has("ui")) redirect(`/${uiFrom(form)}/scout?saved=1#brand`);
   return state;
 }
 
@@ -867,6 +913,6 @@ export async function saveProfileAction(_: ActionState, form: FormData): Promise
   });
   if (state) return state;
   revalidatePath("/", "layout");
-  if (first) redirect(`/${ui}/brand`);
+  if (first) redirect(`/${ui}/scout#brand`);
   return null;
 }

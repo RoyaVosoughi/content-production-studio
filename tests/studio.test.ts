@@ -69,6 +69,7 @@ beforeEach(async () => {
     planEdit: vi.fn(),
     planAnimation: vi.fn(),
     findMoments: vi.fn(async () => ({ moments: [] })),
+    analyseNews: vi.fn(),
     ...passingTeam(),
   };
   search = vi.fn(async () => [RESULT]);

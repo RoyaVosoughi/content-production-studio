@@ -11,7 +11,7 @@ import {
   ArticlePieceSchema,
   IdeaBatchSchema,
   IdeaDraftSchema,
-  IdeaTextBatchSchema,
+  IdeaTextBatchSchema, NewsBatchSchema,
   EditProposalSchema,
   MomentsSchema,
   AnimationPlanSchema,
@@ -376,6 +376,41 @@ Return exactly ${ideas.length} ideas in the same order. For pillar, copy the mat
       return adapted;
     },
 
+    async analyseNews(context, { items, focus, actionPlan, today, revise }) {
+      const prompt = `Today is ${today}. ${
+        revise
+          ? `{OWNER} wants a new analysis of the news item below. Their feedback comes first.
+<previous_analysis>${JSON.stringify(revise.previous)}</previous_analysis>
+<feedback>${revise.request}</feedback>`
+          : "Below is the news collected this week. Analyse every item for {OWNER}, one answer per item."
+      }${focus ? `\n{OWNER} is especially looking for: ${focus}` : ""}
+
+Mark relevant false for anything that doesn't fit {OWNER}'s audience and content pillars, is only interesting to insiders, or tells the same story as another item (keep the best one). Items with pasted true were chosen by {OWNER}: keep them relevant.
+
+For each item give a headline, a summary using only the item's own text, an importance from 1 to 5, {OWNER}'s angle, and the one channel that suits it best:
+- blog: a topic that needs a complete, lasting article
+- linkedin: the business case for business owners and decision-makers
+- story: one quick, light update for an Instagram story
+- carousel: something to teach slide by slide
+- reels: one sharp insight for a short video to camera
+- telegram: a short insider note for close followers
+${
+  actionPlan.length
+    ? `
+How {OWNER}'s recent posts did. Weigh importance, angle and channel toward what was strong:
+<action_plan>
+${actionPlan.join("\n")}
+</action_plan>`
+    : ""
+}
+
+<search_results>
+${JSON.stringify(items)}
+</search_results>`;
+      const { items: analysed } = await run("scout", context, prompt, NewsBatchSchema);
+      return analysed;
+    },
+
     reviseIdea(context, { idea, request }) {
       return run(
         "scout",
@@ -723,6 +758,7 @@ export const studioWriter: WritingModel = {
   planEdit: (...args) => activeWriter().planEdit(...args),
   planAnimation: (...args) => activeWriter().planAnimation(...args),
   findMoments: (...args) => activeWriter().findMoments(...args),
+  analyseNews: (...args) => activeWriter().analyseNews(...args),
   reviewPiece: (...args) => activeWriter().reviewPiece(...args),
   learn: (...args) => activeWriter().learn(...args),
 };

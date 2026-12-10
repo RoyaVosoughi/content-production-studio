@@ -38,6 +38,30 @@ export const scoutRuns = pgTable("scout_runs", {
 
 export type IdeaSource = { url: string; title: string; publishedDate: string | null };
 
+/** One analysed news item on the Scout page (step 1, before the studio). */
+export const newsItems = pgTable(
+  "news_items",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    language: text("language").notNull(),
+    url: text("url").notNull(),
+    title: text("title").notNull(),
+    publishedDate: text("published_date"),
+    /** The start of the page's text, kept so the scout can analyse it again. */
+    excerpt: text("excerpt").notNull().default(""),
+    summary: text("summary").notNull(),
+    angle: text("angle").notNull(),
+    /** 1 to 5. */
+    importance: integer("importance").notNull(),
+    /** The channel the scout suggests. */
+    suggested: text("suggested").notNull(),
+    /** The channel queues you sent it to. Empty until you choose. */
+    routes: jsonb("routes").$type<string[]>().notNull().default([]),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique("news_items_language_url").on(t.language, t.url)],
+);
+
 export const ideas = pgTable("ideas", {
   id: uuid("id").primaryKey().defaultRandom(),
   // The English and Farsi versions of one idea share a pair id.
@@ -696,6 +720,21 @@ CREATE TABLE IF NOT EXISTS team_settings (
 );
 ALTER TABLE team_settings ADD COLUMN IF NOT EXISTS week_plan jsonb;
 ALTER TABLE team_settings ADD COLUMN IF NOT EXISTS ai_models jsonb;
+CREATE TABLE IF NOT EXISTS news_items (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  language text NOT NULL,
+  url text NOT NULL,
+  title text NOT NULL,
+  published_date text,
+  excerpt text NOT NULL DEFAULT '',
+  summary text NOT NULL,
+  angle text NOT NULL,
+  importance integer NOT NULL,
+  suggested text NOT NULL,
+  routes jsonb NOT NULL DEFAULT '[]'::jsonb,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT news_items_language_url UNIQUE (language, url)
+);
 CREATE TABLE IF NOT EXISTS ai_usage (
   day text NOT NULL,
   model text NOT NULL,
