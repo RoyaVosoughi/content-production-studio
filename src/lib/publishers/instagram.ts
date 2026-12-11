@@ -94,6 +94,35 @@ export const instagramPublisher: Publisher = {
   },
 };
 
+/** Instagram Stories: the one tall picture, with no caption. The same safe order as a carousel: only the last call can make it live. */
+export const instagramStoryPublisher: Publisher = {
+  missingSettings: () => instagramPublisher.missingSettings(),
+
+  async publish({ key, image }) {
+    let containerId: string;
+    let accountId: string;
+    try {
+      const picture = await image?.();
+      if (!picture) throw new PublishRejected("The story has no picture, so nothing was posted.");
+      const url = await uploadPublicImage(`instagram/${key}-story.jpg`, picture.jpeg);
+      ({ user_id: accountId } = await graph<{ user_id: string }>("GET", "/me", { fields: "user_id" }));
+      ({ id: containerId } = await graph<{ id: string }>("POST", `/${accountId}/media`, { image_url: url, media_type: "STORIES" }));
+      await waitUntilReady(containerId);
+    } catch (error) {
+      if (error instanceof PublishRejected) throw error;
+      throw new PublishRejected(`Nothing was posted: ${error instanceof Error ? error.message : "the picture couldn't be prepared"}. Please try again.`);
+    }
+    const { id } = await graph<{ id: string }>("POST", `/${accountId}/media_publish`, { creation_id: containerId });
+    let url: string | null = null;
+    try {
+      ({ permalink: url } = await graph<{ permalink: string }>("GET", `/${id}`, { fields: "permalink" }));
+    } catch {
+      // It's live; only its link is missing.
+    }
+    return { externalId: id, url };
+  },
+};
+
 /** What Instagram reports for one post, in the studio's own metric names. */
 export type InstagramNumbers = { views: number; likes?: number; comments?: number; shares?: number; saves?: number; follows?: number };
 

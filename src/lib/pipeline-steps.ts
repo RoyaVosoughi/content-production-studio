@@ -8,7 +8,7 @@ export type Goal = (typeof GOALS)[number];
 export const isGoal = (value: string): value is Goal => (GOALS as readonly string[]).includes(value);
 
 /** The tabs whose steps are built. Telegram follows the same steps as LinkedIn. */
-export const BUILT_TABS = ["blog", "linkedin", "telegram", "carousel"] as const;
+export const BUILT_TABS = ["blog", "linkedin", "telegram", "carousel", "story"] as const;
 export type BuiltTab = (typeof BUILT_TABS)[number];
 export const isBuiltTab = (value: string): value is BuiltTab => (BUILT_TABS as readonly string[]).includes(value);
 
@@ -21,7 +21,7 @@ export const stepsFor = (tab: Exclude<BuiltTab, "carousel">): PostStep[] => POST
 /** The platform a tab's post goes out on. */
 export const platformOf = (tab: BuiltTab) => (tab === "blog" ? "website" : tab === "carousel" ? "instagram" : tab);
 
-/** "none" is a post without an image. */
+/** "none" is a post without an image. A story always has its picture, so it never takes this. */
 export const NO_IMAGE = "none";
 
 type Answers = {

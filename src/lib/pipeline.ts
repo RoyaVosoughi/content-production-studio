@@ -187,7 +187,7 @@ export async function writeDraft({ db, writer }: StudioDeps, id: string) {
     if (!article.body.trim() || !article.title.trim()) throw new StudioError("No text came back. Please try again.");
     return newDraft(db, item, article.body.trim(), articleMeta(item, article));
   }
-  const { body } = await writer.writeStudioPost(context, { ...input, platform: item.channel as "linkedin" | "telegram" });
+  const { body } = await writer.writeStudioPost(context, { ...input, platform: item.channel as "linkedin" | "telegram" | "story" });
   if (!body.trim()) throw new StudioError("No text came back. Please try again.");
   await newDraft(db, item, body.trim());
 }
@@ -256,11 +256,17 @@ export async function undoDraft(db: Db, id: string, basedOn: number) {
   await newDraft(db, item, item.previousDraft, item.previousMeta);
 }
 
+function storyTextProblem(content: PieceContent): string | null {
+  if (!content.body.trim()) return "The story is empty.";
+  return content.body.length > BODY_LIMITS.story ? `A story can be up to ${BODY_LIMITS.story} characters.` : null;
+}
+
 export async function approveDraft(db: Db, id: string, basedOn: number) {
   const item = await draftItem(db, id, basedOn);
   const content = itemContent(item);
   if (hasPlaceholder(content)) throw new StudioError("Replace the text in square brackets, save, then approve.");
-  const problem = contentProblem(platformFor(item), content);
+  // A story's picture comes after its words, so only the words are checked here.
+  const problem = item.channel === "story" ? storyTextProblem(content) : contentProblem(platformFor(item), content);
   if (problem) throw new StudioError(problem);
   // A blog's cover comes straight from its title and summary, made by code, so it costs nothing.
   const cover = item.channel === "blog" ? { template: "cover", image: suggestImage("website", content), imageApproved: false } : {};
@@ -282,7 +288,7 @@ async function drawImage(
   request: string,
 ): Promise<PostImage> {
   if (!isImageKind(kind)) throw new StudioError("Choose a template.");
-  const platform = platformFor(item) as "linkedin" | "telegram" | "website";
+  const platform = platformFor(item) as "linkedin" | "telegram" | "website" | "story";
   const suggested = { ...suggestImage(platform, itemContent(item)), kind };
   let words: { heading: string; text: string; items: string[] } | null = null;
   try {
@@ -307,7 +313,12 @@ async function drawImage(
 /** Step 6: a template (with an optional reference photo behind it), or no image at all. */
 export async function chooseTemplate(deps: StudioDeps, id: string, template: string, photo?: string) {
   const item = await approvedItem(deps.db, id);
-  if (template === NO_IMAGE) return set(deps.db, id, { template, image: null, imageApproved: false });
+  if (template === NO_IMAGE) {
+    if (item.channel === "story") throw new StudioError("A story is its picture. Make the picture.");
+    return set(deps.db, id, { template, image: null, imageApproved: false });
+  }
+  // A story is always a tall cover: its words on a coloured page or on your photo.
+  if (item.channel === "story") template = "cover";
   if (item.channel === "telegram" && item.draft.length > TELEGRAM_CAPTION_LIMIT) {
     throw new StudioError(
       `Telegram allows ${TELEGRAM_CAPTION_LIMIT} characters under an image. Shorten the text, or post it without an image.`,
@@ -328,10 +339,10 @@ export async function reviseImage(deps: StudioDeps, id: string, request: string)
 
 /** Step 7, your own words or template for the image. */
 export async function saveItemImage(db: Db, id: string, value: unknown) {
-  await approvedItem(db, id);
+  const item = await approvedItem(db, id);
   const image = cleanImage(value);
   if (!image) throw new StudioError("The image couldn't be read. Reload and try again.");
-  const problem = imageProblem(image);
+  const problem = imageProblem(image) ?? (item.channel === "story" ? contentProblem("story", { body: "-", image }) : null);
   if (problem) throw new StudioError(problem);
   await set(db, id, { image, template: image.kind, imageApproved: false });
 }
@@ -387,7 +398,7 @@ export async function sendToPublish(db: Db, id: string): Promise<{ ideaId: strin
   const content = carousel
     ? carouselContent(item)
     : { ...itemContent(item), ...(item.template !== NO_IMAGE && item.image ? { image: item.image } : {}) };
-  const problem = carousel ? contentProblem(platform, content) : null;
+  const problem = carousel || platform === "story" ? contentProblem(platform, content) : null;
   if (problem) throw new StudioError(problem);
   if (content.body.length > BODY_LIMITS[platform]) throw new StudioError(`This is too long for ${PLATFORM_NAMES[platform]}.`);
   const title = content.title || content.slides?.[0]?.title || item.topic.slice(0, 100);

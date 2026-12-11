@@ -412,7 +412,7 @@ export interface WritingModel {
   writeStudioPost(
     context: WritingContext,
     input: {
-      platform: "linkedin" | "telegram";
+      platform: "linkedin" | "telegram" | "story";
       topic: string;
       goal: Goal;
       /** The author's own view; empty when they asked the writer to go without it. */
@@ -433,7 +433,7 @@ export interface WritingModel {
   /** The words on a post's brand image, or a change to them the author asked for. */
   writeImageWords(
     context: WritingContext,
-    input: { platform: "linkedin" | "telegram" | "website"; post: string; kind: ImageKind; previous: unknown; request: string },
+    input: { platform: "linkedin" | "telegram" | "website" | "story"; post: string; kind: ImageKind; previous: unknown; request: string },
   ): Promise<z.infer<typeof ImageWordsSchema>>;
   /** The Carousel tab's slide texts, or a change to them the author asked for. */
   writeCarouselSlides(

@@ -123,6 +123,13 @@ export function PiecePreview({
       </div>
     );
   }
+  if (platform === "story") {
+    return (
+      <div className="mx-auto max-w-[16rem] rounded-lg bg-canvas p-2" lang={language} dir={dir}>
+        {content.image && <ImageFrame image={content.image} language={language} brand={brand.slides} title={content.image.heading} />}
+      </div>
+    );
+  }
   if (platform === "instagram") {
     return <InstagramPreview content={content} language={language} brand={brand} />;
   }

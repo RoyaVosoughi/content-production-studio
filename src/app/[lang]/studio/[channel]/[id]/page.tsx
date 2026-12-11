@@ -60,7 +60,7 @@ export default async function ItemPage({ params }: { params: Promise<{ lang: str
   const step = currentStep(item);
   const at = step === "done" ? POST_STEPS.length : POST_STEPS.indexOf(step);
   const platform = platformOf(channel);
-  const names = channel === "blog" ? { ...x.steps, ...x.blogSteps } : x.steps;
+  const names = channel === "blog" ? { ...x.steps, ...x.blogSteps } : channel === "story" ? { ...x.steps, ...x.storySteps } : x.steps;
   const language = item.language;
   const dir = textDirection(language);
   const brand = slideBrand(profile);
@@ -98,7 +98,17 @@ export default async function ItemPage({ params }: { params: Promise<{ lang: str
         {item.draft}
       </p>
     ),
-    template: <p className="text-ink-soft">{item.template === NO_IMAGE ? x.noImageChosen : item.image && t.postImage.kinds[item.image.kind]}</p>,
+    template: (
+      <p className="text-ink-soft">
+        {channel === "story"
+          ? item.image?.photo
+            ? x.storyPhotoDone
+            : x.storyColoursDone
+          : item.template === NO_IMAGE
+            ? x.noImageChosen
+            : item.image && t.postImage.kinds[item.image.kind]}
+      </p>
+    ),
     image: image ? <div className="max-w-sm">{image}</div> : <p className="text-ink-soft">{x.noImageChosen}</p>,
     publish: (
       <p>
@@ -199,6 +209,25 @@ export default async function ItemPage({ params }: { params: Promise<{ lang: str
           </>
         );
       case "template":
+        if (channel === "story") {
+          return (
+            <ActionForm action={chooseTemplateAction}>
+              {hidden}
+              <input type="hidden" name="template" value="cover" />
+              <p className="mb-2">{x.storyAsk}</p>
+              <label className="label block" htmlFor="photo">
+                {x.storyReference}
+              </label>
+              <input id="photo" type="file" name="photo" accept="image/jpeg,image/png,image/webp" className="mt-1 max-w-full text-sm" />
+              <div className="mt-3">
+                <SubmitButton pendingLabel={x.working} className="btn-primary">
+                  {x.storyMake}
+                </SubmitButton>
+              </div>
+              <p className="mt-2 text-xs text-ink-soft">{x.storyVideo}</p>
+            </ActionForm>
+          );
+        }
         return (
           <>
             <ActionForm action={chooseTemplateAction}>
@@ -215,7 +244,7 @@ export default async function ItemPage({ params }: { params: Promise<{ lang: str
                     name="template"
                     value={kind}
                     pendingLabel={x.working}
-                    className={kind === suggestImage(platform as "linkedin" | "telegram" | "website", itemContent(item)).kind ? "btn-primary" : "btn-quiet"}
+                    className={kind === suggestImage(platform as "linkedin" | "telegram" | "website" | "story", itemContent(item)).kind ? "btn-primary" : "btn-quiet"}
                   >
                     {t.postImage.kinds[kind]}
                   </SubmitButton>
@@ -235,7 +264,7 @@ export default async function ItemPage({ params }: { params: Promise<{ lang: str
             <div className="max-w-sm">{image}</div>
             <PostImageEditor
               key={JSON.stringify(item.image)}
-              platform={platform as "linkedin" | "telegram" | "website"}
+              platform={platform as "linkedin" | "telegram" | "website" | "story"}
               content={{ ...itemContent(item), image: item.image! }}
               hidden={hidden}
               dirty={false}

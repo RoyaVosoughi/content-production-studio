@@ -1,5 +1,5 @@
 import type { Platform } from "../platforms";
-import { instagramPublisher } from "./instagram";
+import { instagramPublisher, instagramStoryPublisher } from "./instagram";
 import { linkedinPublisher } from "./linkedin";
 import { telegramPublisher } from "./telegram";
 import { PublishRejected, type Publisher } from "./types";
@@ -22,4 +22,5 @@ export const PUBLISHERS: Record<Platform, Publisher> = {
   short: byHand,
   youtube: byHand,
   linkedin_video: byHand,
+  story: instagramStoryPublisher,
 };

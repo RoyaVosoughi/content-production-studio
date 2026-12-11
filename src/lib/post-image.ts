@@ -119,7 +119,12 @@ export function draftPoints(body: string): string[] {
  * an article gets a wide cover with its title, a post with a list gets the points, and any
  * other post gets its opening line as a quote.
  */
-export function suggestImage(platform: "linkedin" | "website" | "telegram", content: PieceContent): PostImage {
+export function suggestImage(platform: "linkedin" | "website" | "telegram" | "story", content: PieceContent): PostImage {
+  if (platform === "story") {
+    // The story's words are its picture: the first line large, the second line under it.
+    const [first = "", ...rest] = content.body.split(/\n+/).map(plain).filter(Boolean);
+    return { kind: "cover", size: "tall", heading: firstSentence(first, 120), text: firstSentence(rest.join(" "), 140), items: [] };
+  }
   if (platform === "website") {
     return {
       kind: "cover",

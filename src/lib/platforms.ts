@@ -5,7 +5,9 @@ import { TELEGRAM_CAPTION_LIMIT } from "./post-image";
 export const TEXT_PLATFORMS = ["telegram", "linkedin", "instagram", "website"] as const;
 /** Videos you film yourself. Each is a different video with its own script, not one file posted everywhere. */
 export const VIDEO_PLATFORMS = ["reel", "short", "youtube", "linkedin_video"] as const;
-export const PLATFORMS = [...TEXT_PLATFORMS, ...VIDEO_PLATFORMS] as const;
+/** An Instagram Story: one tall picture that stays for a day. It has no caption and is not in the text list. */
+export const STORY_PLATFORMS = ["story"] as const;
+export const PLATFORMS = [...TEXT_PLATFORMS, ...VIDEO_PLATFORMS, ...STORY_PLATFORMS] as const;
 export type Platform = (typeof PLATFORMS)[number];
 export type VideoPlatform = (typeof VIDEO_PLATFORMS)[number];
 
@@ -18,6 +20,7 @@ export const PLATFORM_NAMES: Record<Platform, string> = {
   short: "YouTube Short",
   youtube: "YouTube",
   linkedin_video: "LinkedIn video",
+  story: "Instagram Story",
 };
 
 export function isVideoPlatform(platform: string): platform is VideoPlatform {
@@ -52,6 +55,7 @@ export function platformLabel(platform: Platform, language: UiLanguage): string 
       short: "شورتز یوتیوب",
       youtube: "یوتیوب",
       linkedin_video: "ویدیوی لینکدین",
+      story: "استوری اینستاگرام",
     };
     if (farsi[platform]) return farsi[platform];
   }
@@ -66,6 +70,7 @@ export const MANUAL_POSTING: Partial<Record<Platform, { composeUrl: string; host
   linkedin: { composeUrl: "https://www.linkedin.com/feed/?shareActive=true", hosts: ["linkedin.com"] },
   instagram: { composeUrl: "https://www.instagram.com/", hosts: ["instagram.com"] },
   reel: { composeUrl: "https://www.instagram.com/", hosts: ["instagram.com"] },
+  story: { composeUrl: "https://www.instagram.com/", hosts: ["instagram.com"] },
   short: { composeUrl: "https://studio.youtube.com/", hosts: ["youtube.com", "youtu.be"] },
   youtube: { composeUrl: "https://studio.youtube.com/", hosts: ["youtube.com", "youtu.be"] },
   linkedin_video: { composeUrl: "https://www.linkedin.com/feed/?shareActive=true", hosts: ["linkedin.com"] },
@@ -86,6 +91,8 @@ export const BODY_LIMITS: Record<Platform, number> = {
   short: 5000,
   youtube: 5000,
   linkedin_video: 3000,
+  /** The words of the story, kept with it for the results and the preview; Instagram gets only the picture. */
+  story: 500,
 };
 
 /** Web addresses: lowercase letters, numbers and single hyphens, which every blog accepts. */
@@ -102,8 +109,8 @@ export function slugify(text: string): string {
 }
 
 /** The platforms whose posts can go out with a brand image. */
-export function hasImagePlace(platform: string): platform is "linkedin" | "website" | "telegram" {
-  return platform === "linkedin" || platform === "website" || platform === "telegram";
+export function hasImagePlace(platform: string): platform is "linkedin" | "website" | "telegram" | "story" {
+  return platform === "linkedin" || platform === "website" || platform === "telegram" || platform === "story";
 }
 
 /** Why this content can't be posted yet. The same rules drive the editor and the server. */
@@ -116,6 +123,10 @@ export function contentProblem(platform: Platform, content: PieceContent): strin
     return `Telegram allows ${TELEGRAM_CAPTION_LIMIT} characters under an image. Shorten the text or remove the image.`;
   }
   if (platform === "instagram") return instagramProblem(content);
+  if (platform === "story") {
+    if (!content.image) return "A story needs its picture.";
+    return content.image.size === "tall" ? null : "A story's picture must be tall (9:16).";
+  }
   if (isVideoPlatform(platform)) return videoTextProblem(platform, content);
   if (platform !== "website") return null;
   if (!content.title?.trim() || content.title.length > 200) return "An article needs a title of up to 200 characters.";
@@ -183,4 +194,6 @@ export const RESULT_METRICS: Record<Platform, Metric[]> = {
   short: ["views", "likes", "comments", "shares", "follows"],
   youtube: ["views", "likes", "comments", "follows"],
   linkedin_video: ["views", "likes", "comments", "shares"],
+  // Replies to a story count as comments.
+  story: ["views", "comments", "shares", "follows"],
 };

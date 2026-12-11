@@ -168,6 +168,7 @@ export function agentForPlatform(platform: Platform): AgentId {
     case "linkedin":
       return "linkedin";
     case "instagram":
+    case "story":
       return "carousel";
     case "website":
       return "blogger";

@@ -86,7 +86,7 @@ export function PostImageEditor({
   saveAction = saveImageAction,
   removeAction = removeImageAction,
 }: {
-  platform: "linkedin" | "website" | "telegram";
+  platform: "linkedin" | "website" | "telegram" | "story";
   content: PieceContent;
   hidden: React.ReactNode;
   /** The post's text has unsaved changes. */

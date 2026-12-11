@@ -30,7 +30,7 @@ export const TEMPLATE_USES: Record<TemplateType, string> = {
 };
 
 /** The tabs that take a template from the library, and the type they take. The others join as their steps are built. */
-export const TEMPLATE_FOR_TAB = { blog: "blog_cover", linkedin: "post_image", telegram: "post_image" } as const satisfies Record<string, TemplateType>;
+export const TEMPLATE_FOR_TAB = { blog: "blog_cover", linkedin: "post_image", telegram: "post_image", story: "story" } as const satisfies Record<string, TemplateType>;
 
 export const LOOK_OPTIONS = {
   background: ["cobalt", "deep", "canvas", "amber"],

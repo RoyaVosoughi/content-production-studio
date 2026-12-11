@@ -24,7 +24,7 @@ export default async function TabPage({ params }: { params: Promise<{ lang: stri
   ]);
   const open = items.filter((item) => !item.pieceId);
   const sent = items.filter((item) => item.pieceId);
-  const names: Record<string, string> = channel === "blog" ? { ...x.steps, ...x.blogSteps } : channel === "carousel" ? { ...x.steps, ...x.carouselSteps } : x.steps;
+  const names: Record<string, string> = channel === "blog" ? { ...x.steps, ...x.blogSteps } : channel === "carousel" ? { ...x.steps, ...x.carouselSteps } : channel === "story" ? { ...x.steps, ...x.storySteps } : x.steps;
 
   const row = (item: StudioItem) => {
     const step = item.channel === "carousel" ? carouselStep(item) : currentStep(item);
