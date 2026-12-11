@@ -70,6 +70,7 @@ beforeEach(async () => {
     planAnimation: vi.fn(),
     findMoments: vi.fn(async () => ({ moments: [] })),
     analyseNews: vi.fn(),
+    writeStudioArticle: vi.fn(),
     writeStudioPost: vi.fn(),
     writeImageWords: vi.fn(),
     ...passingTeam(),

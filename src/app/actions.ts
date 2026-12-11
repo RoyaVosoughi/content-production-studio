@@ -277,7 +277,10 @@ export async function writeDraftAction(_: ActionState, form: FormData) {
 
 export async function saveDraftAction(_: ActionState, form: FormData) {
   return perform(async () => {
-    await pipeline.saveDraft(await getDb(), text(form, "itemId"), draftVersionFrom(form), text(form, "body"));
+    const fields = form.has("title")
+      ? { title: text(form, "title"), excerpt: text(form, "excerpt"), slug: text(form, "slug") }
+      : undefined;
+    await pipeline.saveDraft(await getDb(), text(form, "itemId"), draftVersionFrom(form), text(form, "body"), fields);
   });
 }
 

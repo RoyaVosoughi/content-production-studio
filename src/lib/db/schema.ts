@@ -166,6 +166,9 @@ export type ExplainerStyle = "tech" | "editorial" | "text";
 
 export type Explainer = { phrase: number; until: number; mode: "pip" | "full"; scene: AnimationScene };
 
+/** What a blog article has besides its text. */
+export type ArticleMeta = { title: string; excerpt: string; slug: string; tags: string[] };
+
 /** body is the post text, or an Instagram caption. The other fields belong to one platform each. */
 export type PieceContent = {
   body: string;
@@ -304,6 +307,9 @@ export const studioItems = pgTable(
     angle: text("angle"),
     draft: text("draft"),
     previousDraft: text("previous_draft"),
+    /** Blog only: the title, summary, tags and web address that go with the text, and with the earlier text. */
+    meta: jsonb("meta").$type<ArticleMeta>(),
+    previousMeta: jsonb("previous_meta").$type<ArticleMeta>(),
     /** Goes up with every change to the draft, so an old tab can't overwrite a newer text. */
     version: integer("version").notNull().default(0),
     approved: boolean("approved").notNull().default(false),
@@ -798,6 +804,8 @@ CREATE TABLE IF NOT EXISTS studio_items (
   updated_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT studio_items_news_channel UNIQUE (news_id, channel)
 );
+ALTER TABLE studio_items ADD COLUMN IF NOT EXISTS meta jsonb;
+ALTER TABLE studio_items ADD COLUMN IF NOT EXISTS previous_meta jsonb;
 CREATE TABLE IF NOT EXISTS ai_usage (
   day text NOT NULL,
   model text NOT NULL,

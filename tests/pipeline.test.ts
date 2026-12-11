@@ -30,16 +30,24 @@ import { studioDb } from "./fixtures/brand";
 let deps: StudioDeps;
 let writeStudioPost: ReturnType<typeof vi.fn>;
 let writeImageWords: ReturnType<typeof vi.fn>;
+let writeStudioArticle: ReturnType<typeof vi.fn>;
 let read: ReturnType<typeof vi.fn>;
 
 beforeEach(async () => {
   writeStudioPost = vi.fn(async () => ({ body: "The first line.\n\nThe second part." }));
   writeImageWords = vi.fn(async () => ({ heading: "On the image", text: "", items: [] }));
+  writeStudioArticle = vi.fn(async () => ({
+    title: "Ordering without the phone",
+    excerpt: "How a small café stopped losing orders.",
+    tags: ["cafes"],
+    body: "## The problem\n\nSee [the study](https://example.com/a).",
+  }));
   read = vi.fn(async (urls: string[]) => ({ pages: urls.map((url) => ({ url, title: "The page", content: "The full article", publishedDate: null })), failed: [] }));
   deps = {
     db: await studioDb(),
     writer: {
       writeStudioPost,
+      writeStudioArticle,
       writeImageWords,
       revisePiece: vi.fn(async () => ({ body: "Rewritten." })),
       learn: vi.fn(),
@@ -188,6 +196,63 @@ describe("sending to publish", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe("a blog article", () => {
+  /** An article taken to the review step. */
+  async function written(input = "Ordering https://example.com/a") {
+    const id = await startFromInput(deps.db, "en", "blog", input);
+    await chooseGoal(deps, id, "trust");
+    await answerAngle(deps, id, "Phones lose orders.");
+    return id;
+  }
+
+  it("is written with a title, summary and address, and gets its cover on approval without asking the writer", async () => {
+    const id = await written();
+    expect(writeStudioPost).not.toHaveBeenCalled();
+    expect((await requireItem(deps.db, id)).meta).toMatchObject({ title: "Ordering without the phone", slug: "ordering-without-the-phone" });
+
+    // The link in the text is Markdown, not an unfilled placeholder.
+    await approveDraft(deps.db, id, 1);
+    expect(writeImageWords).not.toHaveBeenCalled();
+    expect(await stepOf(id)).toBe("image");
+    expect((await requireItem(deps.db, id)).image).toMatchObject({ kind: "cover", size: "wide", heading: "Ordering without the phone" });
+  });
+
+  it("keeps its address through edits and feedback, and brings the earlier title back", async () => {
+    const id = await written();
+    const fields = { title: "A new title", excerpt: "Summary", slug: "ordering-without-the-phone" };
+    await saveDraft(deps.db, id, 1, "Text", fields);
+    expect((await requireItem(deps.db, id)).meta).toMatchObject({ title: "A new title", tags: ["cafes"] });
+
+    await reviseDraft(deps, id, 2, "Shorter");
+    expect((await requireItem(deps.db, id)).meta).toMatchObject({ title: "A new title", slug: "ordering-without-the-phone" });
+
+    await undoDraft(deps.db, id, 3);
+    await undoDraft(deps.db, id, 4);
+    expect((await requireItem(deps.db, id)).draft).toBe("Rewritten.");
+  });
+
+  it("gives a title in Persian an address of its own", async () => {
+    writeStudioArticle.mockResolvedValueOnce({ title: "سفارش", excerpt: "", tags: [], body: "متن" });
+    const id = await written("Orders");
+    expect((await requireItem(deps.db, id)).meta?.slug).toBe(`post-${id.slice(0, 8)}`);
+  });
+
+  it("is sent to publish as a website article with its cover", async () => {
+    const id = await written();
+    await approveDraft(deps.db, id, 1);
+    await approveImage(deps.db, id);
+    const { ideaId } = await sendToPublish(deps.db, id);
+    const [post] = await getPieces(deps.db, ideaId);
+    expect(post.platform).toBe("website");
+    expect(post.current.content).toMatchObject({
+      title: "Ordering without the phone",
+      slug: "ordering-without-the-phone",
+      tags: ["cafes"],
+      image: { size: "wide" },
+    });
   });
 });
 

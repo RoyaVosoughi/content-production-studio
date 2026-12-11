@@ -231,6 +231,26 @@ const GOAL_RULES: Record<Goal, string> = {
   product: "introduce {OWNER}'s product or service: start from the reader's problem, then show how it helps, without hype",
 };
 
+/** What a Studio tab's draft is written from: the goal, the author's view and the source. */
+function studioBrief(goal: Goal, angle: string, topic: string, source: object | null, url: string): string {
+  return `The goal of this post is to ${GOAL_RULES[goal]}.
+
+${
+  angle
+    ? `{OWNER}'s own view of this, which the post is built around. Keep their meaning and don't add experiences they didn't mention:
+<owner_view>${angle}</owner_view>`
+    : "{OWNER} gave no view of their own for this one. Take a clear angle that fits the Brand Kit, without inventing experiences."
+}
+
+<topic>${topic}</topic>
+${
+  source
+    ? `State facts only as the source below gives them, in your own words.${url ? " Link to no other address than its url." : ""}
+<sources>${JSON.stringify(source)}</sources>`
+    : "There is no source, so make no claim about current events, figures or other people."
+}`;
+}
+
 const DISTINCT = `{OWNER} posts this idea on several platforms, and each gets its own version for its audience and format. Write something that belongs only on this platform and would look out of place pasted on another.`;
 
 const schemaFor = (platform: Platform) =>
@@ -684,23 +704,21 @@ Rules for this platform: ${PLATFORM_RULES[platform]}
 
 ${PLATFORM_RULES[platform]}
 
-The goal of this post is to ${GOAL_RULES[goal]}.
-
-${
-  angle
-    ? `{OWNER}'s own view of this, which the post is built around. Keep their meaning and don't add experiences they didn't mention:
-<owner_view>${angle}</owner_view>`
-    : "{OWNER} gave no view of their own for this one. Take a clear angle that fits the Brand Kit, without inventing experiences."
-}
-
-<topic>${topic}</topic>
-${
-  source
-    ? `State facts only as the source below gives them, in your own words.${source.url ? " Link to no other address than its url." : ""}
-<search_results>${JSON.stringify(source)}</search_results>`
-    : "There is no source, so make no claim about current events, figures or other people."
-}`,
+${studioBrief(goal, angle, topic, source, source?.url ?? "")}`,
         SocialPieceSchema,
+      );
+    },
+
+    writeStudioArticle(context, { topic, goal, angle, source }) {
+      return run(
+        agentForPlatform("website"),
+        context,
+        `Write one blog article for {OWNER} about the topic below, with its title and a summary that search results can show.
+
+${PLATFORM_RULES.website}
+
+${studioBrief(goal, angle, topic, source, source?.url ?? "")}`,
+        ArticlePieceSchema,
       );
     },
 
@@ -810,6 +828,7 @@ export const studioWriter: WritingModel = {
   analyseNews: (...args) => activeWriter().analyseNews(...args),
   reviewPiece: (...args) => activeWriter().reviewPiece(...args),
   writeStudioPost: (...args) => activeWriter().writeStudioPost(...args),
+  writeStudioArticle: (...args) => activeWriter().writeStudioArticle(...args),
   writeImageWords: (...args) => activeWriter().writeImageWords(...args),
   learn: (...args) => activeWriter().learn(...args),
 };

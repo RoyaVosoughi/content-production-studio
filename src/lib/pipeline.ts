@@ -3,12 +3,13 @@ import { agentForPlatform } from "./agents/roster";
 import { describeEdit, recordOwnerFeedback } from "./agents/team";
 import type { Db } from "./db/client";
 import { ideas, newsItems, pieces, pieceVersions, scenarios, scenarioVersions, studioItems } from "./db/schema";
+import type { ArticleMeta, PieceContent } from "./db/schema";
 import { StudioError } from "./errors";
 import type { Language } from "./language";
 import { listNews } from "./news";
 import type { NewsChannel } from "./news-channels";
-import { currentStep, isGoal, NO_IMAGE, type BuiltTab, type PostStep } from "./pipeline-steps";
-import { BODY_LIMITS, contentProblem, PLATFORM_NAMES } from "./platforms";
+import { currentStep, isGoal, NO_IMAGE, platformOf, type BuiltTab, type PostStep } from "./pipeline-steps";
+import { BODY_LIMITS, contentProblem, PLATFORM_NAMES, slugify } from "./platforms";
 import { cleanImage, imageProblem, isImageKind, suggestImage, TELEGRAM_CAPTION_LIMIT, type PostImage } from "./post-image";
 import { requireProfile } from "./profile";
 import { hasPlaceholder } from "./scenario";
@@ -126,13 +127,32 @@ export async function answerAngle(deps: StudioDeps, id: string, angle: string) {
   await writeDraft(deps, id);
 }
 
+const platformFor = (item: StudioItem) => platformOf(item.channel as BuiltTab);
+
+/** The post as it stands: the text, with the title and the rest for a blog article. */
+export const itemContent = (item: Pick<StudioItem, "draft" | "meta">): PieceContent => ({ body: item.draft ?? "", ...item.meta });
+
+/** Title, summary and tags as the writer or you gave them. The web address stays once it has one. */
+function articleMeta(item: StudioItem, given: { title: string; excerpt: string; tags?: string[]; slug?: string }): ArticleMeta {
+  const title = given.title.trim();
+  return {
+    title,
+    excerpt: given.excerpt.trim(),
+    tags: (given.tags ?? item.meta?.tags ?? []).map((tag) => tag.trim().slice(0, 40)).filter(Boolean).slice(0, 12),
+    // A title with no Latin letters gives no address, so the item's own number stands in.
+    slug: given.slug?.trim() || item.meta?.slug || slugify(title) || `post-${item.id.slice(0, 8)}`,
+  };
+}
+
 /** A new text replaces the current one, which is kept so you can go back to it. */
-async function newDraft(db: Db, item: StudioItem, draft: string) {
+async function newDraft(db: Db, item: StudioItem, draft: string, meta: ArticleMeta | null = item.meta) {
   const moved = await db
     .update(studioItems)
     .set({
       draft,
       previousDraft: item.draft,
+      meta,
+      previousMeta: item.meta,
       version: sql`${studioItems.version} + 1`,
       approved: false,
       template: null,
@@ -156,13 +176,14 @@ export async function writeDraft({ db, writer }: StudioDeps, id: string) {
     item.sourceUrl || item.article
       ? { url: item.sourceUrl, title: item.sourceTitle, summary: item.summary, text: item.article }
       : null;
-  const { body } = await writer.writeStudioPost(await writingContext(db, item.language as Language), {
-    platform: item.channel as BuiltTab,
-    topic: item.topic,
-    goal,
-    angle: item.angle,
-    source,
-  });
+  const context = await writingContext(db, item.language as Language);
+  const input = { topic: item.topic, goal, angle: item.angle, source };
+  if (item.channel === "blog") {
+    const article = await writer.writeStudioArticle(context, input);
+    if (!article.body.trim() || !article.title.trim()) throw new StudioError("No text came back. Please try again.");
+    return newDraft(db, item, article.body.trim(), articleMeta(item, article));
+  }
+  const { body } = await writer.writeStudioPost(context, { ...input, platform: item.channel as "linkedin" | "telegram" });
   if (!body.trim()) throw new StudioError("No text came back. Please try again.");
   await newDraft(db, item, body.trim());
 }
@@ -175,51 +196,71 @@ async function draftItem(db: Db, id: string, basedOn: number) {
 }
 
 const feedbackFor = (item: StudioItem) => ({
-  agent: agentForPlatform(item.channel as BuiltTab),
+  agent: agentForPlatform(platformFor(item)),
   language: item.language as Language,
   subject: item.id,
 });
 
-/** Step 5, editing the text yourself. The writer learns from the change. */
-export async function saveDraft(db: Db, id: string, basedOn: number, text: string) {
+/** Step 5, editing the text yourself, and a blog article's title, summary and address. The writer learns from the change. */
+export async function saveDraft(
+  db: Db,
+  id: string,
+  basedOn: number,
+  text: string,
+  fields?: { title: string; excerpt: string; slug: string },
+) {
   const item = await draftItem(db, id, basedOn);
   // A browser sends line breaks as CR LF.
   const draft = text.replace(/\r\n/g, "\n").trim();
   if (!draft) throw new StudioError("The post is empty.");
-  const change = describeEdit({ body: item.draft }, { body: draft }, ["body"]);
+  const meta = item.channel === "blog" && fields ? articleMeta(item, fields) : item.meta;
+  const change = describeEdit(itemContent(item), itemContent({ draft, meta }), ["title", "excerpt", "body"]);
+  // A new web address alone is saved too, though there is nothing in it to learn from.
+  if (!change && meta?.slug === item.meta?.slug) return;
+  await newDraft(db, item, draft, meta);
   if (!change) return;
-  await newDraft(db, item, draft);
-  const name = PLATFORM_NAMES[item.channel as BuiltTab];
+  const name = PLATFORM_NAMES[platformFor(item)];
   await recordOwnerFeedback(db, { ...feedbackFor(item), kind: "edit", detail: `{OWNER} edited the ${name} post themselves. ${change}` });
 }
 
 /** Step 5, asking for a change in your own words. */
 export async function reviseDraft({ db, writer }: StudioDeps, id: string, basedOn: number, request: string) {
   const item = await draftItem(db, id, basedOn);
-  const name = PLATFORM_NAMES[item.channel as BuiltTab];
+  const name = PLATFORM_NAMES[platformFor(item)];
   await recordOwnerFeedback(db, { ...feedbackFor(item), kind: "ai-change", detail: `{OWNER} asked for a change to the ${name} post: ${request}` });
-  const { body } = await writer.revisePiece(await writingContext(db, item.language as Language), {
-    platform: item.channel as BuiltTab,
-    content: { body: item.draft },
+  const revised = await writer.revisePiece(await writingContext(db, item.language as Language), {
+    platform: platformFor(item),
+    content: itemContent(item),
     request,
   });
-  if (!body.trim()) throw new StudioError("No text came back. Please try again.");
-  await newDraft(db, item, body.trim());
+  if (!revised.body.trim()) throw new StudioError("No text came back. Please try again.");
+  const meta =
+    item.channel === "blog" && item.meta
+      ? articleMeta(item, {
+          title: revised.title?.trim() || item.meta.title,
+          excerpt: revised.excerpt ?? item.meta.excerpt,
+          tags: revised.tags,
+        })
+      : item.meta;
+  await newDraft(db, item, revised.body.trim(), meta);
 }
 
 /** Back to the text before the last change. Pressing it again brings the newer one back. */
 export async function undoDraft(db: Db, id: string, basedOn: number) {
   const item = await draftItem(db, id, basedOn);
   if (item.previousDraft === null) throw new StudioError("There is no earlier text.");
-  await newDraft(db, item, item.previousDraft);
+  await newDraft(db, item, item.previousDraft, item.previousMeta);
 }
 
 export async function approveDraft(db: Db, id: string, basedOn: number) {
   const item = await draftItem(db, id, basedOn);
-  if (hasPlaceholder({ body: item.draft })) throw new StudioError("Replace the text in square brackets, save, then approve.");
-  const problem = contentProblem(item.channel as BuiltTab, { body: item.draft });
+  const content = itemContent(item);
+  if (hasPlaceholder(content)) throw new StudioError("Replace the text in square brackets, save, then approve.");
+  const problem = contentProblem(platformFor(item), content);
   if (problem) throw new StudioError(problem);
-  await set(db, id, { approved: true });
+  // A blog's cover comes straight from its title and summary, made by code, so it costs nothing.
+  const cover = item.channel === "blog" ? { template: "cover", image: suggestImage("website", content), imageApproved: false } : {};
+  await set(db, id, { approved: true, ...cover });
 }
 
 async function approvedItem(db: Db, id: string) {
@@ -237,13 +278,13 @@ async function drawImage(
   request: string,
 ): Promise<PostImage> {
   if (!isImageKind(kind)) throw new StudioError("Choose a template.");
-  const platform = item.channel as BuiltTab;
-  const suggested = { ...suggestImage(platform, { body: item.draft }), kind };
+  const platform = platformFor(item) as "linkedin" | "telegram" | "website";
+  const suggested = { ...suggestImage(platform, itemContent(item)), kind };
   let words: { heading: string; text: string; items: string[] } | null = null;
   try {
     words = await writer.writeImageWords(await writingContext(db, item.language as Language), {
       platform,
-      post: item.draft,
+      post: [item.meta?.title, item.meta?.excerpt, item.draft].filter(Boolean).join("\n\n"),
       kind,
       previous: item.image,
       request,
@@ -253,7 +294,7 @@ async function drawImage(
     if (request) throw error;
     console.error("The writer couldn't make the image's words:", error);
   }
-  const made = cleanImage({ ...suggested, ...words, kind, size: item.image?.size ?? "square", photo });
+  const made = cleanImage({ ...suggested, ...words, kind, size: item.image?.size ?? suggested.size, photo });
   if (made && !imageProblem(made)) return made;
   if (request) throw new StudioError("The image words came back incomplete. Please try again.");
   return cleanImage({ ...suggested, photo })!;
@@ -319,16 +360,17 @@ export async function sendToPublish(db: Db, id: string): Promise<{ ideaId: strin
     return { ideaId: piece.ideaId };
   }
   if (currentStep(item) !== "publish") throw new StudioError("Finish the steps before this one first.");
-  const platform = item.channel as BuiltTab;
-  const content = { body: item.draft!, ...(item.template !== NO_IMAGE && item.image ? { image: item.image } : {}) };
+  const platform = platformFor(item);
+  const content = { ...itemContent(item), ...(item.template !== NO_IMAGE && item.image ? { image: item.image } : {}) };
   if (content.body.length > BODY_LIMITS[platform]) throw new StudioError(`This is too long for ${PLATFORM_NAMES[platform]}.`);
-  const title = item.topic.slice(0, 100);
+  const title = content.title || item.topic.slice(0, 100);
   const sources = item.sourceUrl ? [{ url: item.sourceUrl, title: item.sourceTitle || title, publishedDate: null }] : [];
   // The post page is built around an idea and its scenario, so the approved text gives both.
   const scenario = {
     title,
     hook: "",
-    mainPoints: content.body.split(/\n\s*\n/).map((part) => part.trim()).filter(Boolean),
+    // An article is outlined by its summary, a short post by its paragraphs.
+    mainPoints: (content.excerpt ? [content.excerpt] : content.body.split(/\n\s*\n/)).map((part) => part.trim()).filter(Boolean),
     angle: item.angle ?? "",
     example: "",
     callToAction: "",

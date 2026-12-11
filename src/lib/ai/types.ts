@@ -397,10 +397,20 @@ export interface WritingModel {
       source: { url: string; title: string; summary: string; text: string } | null;
     },
   ): Promise<{ body: string }>;
+  /** The Blog tab's article, from the same inputs. */
+  writeStudioArticle(
+    context: WritingContext,
+    input: {
+      topic: string;
+      goal: Goal;
+      angle: string;
+      source: { url: string; title: string; summary: string; text: string } | null;
+    },
+  ): Promise<z.infer<typeof ArticlePieceSchema>>;
   /** The words on a post's brand image, or a change to them the author asked for. */
   writeImageWords(
     context: WritingContext,
-    input: { platform: "linkedin" | "telegram"; post: string; kind: ImageKind; previous: unknown; request: string },
+    input: { platform: "linkedin" | "telegram" | "website"; post: string; kind: ImageKind; previous: unknown; request: string },
   ): Promise<z.infer<typeof ImageWordsSchema>>;
   /** The manager checks a channel's final draft. Ideas and scenarios are checked by you. */
   reviewPiece(

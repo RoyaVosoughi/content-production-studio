@@ -19,11 +19,13 @@ import {
 } from "@/app/actions";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { DraftEditor } from "@/components/draft-editor";
+import { Markdown } from "@/components/markdown";
 import { ImageFrame, PostImageEditor } from "@/components/post-image-editor";
 import { eq } from "drizzle-orm";
 import { pieces, studioItems } from "@/lib/db/schema";
 import { textDirection, uiLocale } from "@/lib/language";
-import { currentStep, GOALS, isBuiltTab, NO_IMAGE, POST_STEPS, type PostStep } from "@/lib/pipeline-steps";
+import { itemContent } from "@/lib/pipeline";
+import { currentStep, GOALS, isBuiltTab, NO_IMAGE, platformOf, POST_STEPS, stepsFor, type PostStep } from "@/lib/pipeline-steps";
 import { IMAGE_KINDS, suggestImage } from "@/lib/post-image";
 import { slideBrand } from "@/lib/slides";
 import { readyPage } from "@/lib/view";
@@ -46,6 +48,8 @@ export default async function ItemPage({ params }: { params: Promise<{ lang: str
   const x = t.tabs;
   const step = currentStep(item);
   const at = step === "done" ? POST_STEPS.length : POST_STEPS.indexOf(step);
+  const platform = platformOf(channel);
+  const names = channel === "blog" ? { ...x.steps, ...x.blogSteps } : x.steps;
   const language = item.language;
   const dir = textDirection(language);
   const brand = slideBrand(profile);
@@ -69,7 +73,16 @@ export default async function ItemPage({ params }: { params: Promise<{ lang: str
     fetch: <p className="text-ink-soft">{item.article ? x.readDone.replace("{count}", number(item.article.length)) : x.noLink}</p>,
     angle: item.angle ? <p dir={dir}>{item.angle}</p> : <p className="text-ink-soft">{x.noViewGiven}</p>,
     draft: null,
-    review: (
+    review: item.meta ? (
+      <div dir={dir}>
+        <p className="font-semibold">{item.meta.title}</p>
+        <p className="mt-1 text-ink-soft">{item.meta.excerpt}</p>
+        <details className="mt-2">
+          <summary className="cursor-pointer">{t.articleBody}</summary>
+          <Markdown source={item.draft ?? ""} className="mt-3 !text-base" />
+        </details>
+      </div>
+    ) : (
       <p dir={dir} className="whitespace-pre-wrap break-words">
         {item.draft}
       </p>
@@ -80,7 +93,7 @@ export default async function ItemPage({ params }: { params: Promise<{ lang: str
       <p>
         {x.sentDone}{" "}
         {piece && (
-          <Link href={`/${lang}/ideas/${piece.ideaId}/content#post-${channel}`} className="font-semibold text-cobalt underline underline-offset-2">
+          <Link href={`/${lang}/ideas/${piece.ideaId}/content#post-${platform}`} className="font-semibold text-cobalt underline underline-offset-2">
             {x.openPost}
           </Link>
         )}
@@ -155,7 +168,7 @@ export default async function ItemPage({ params }: { params: Promise<{ lang: str
         return (
           <>
             {/* Keyed by the version, so a new text shows in the box. */}
-            <DraftEditor key={item.version} itemId={item.id} version={item.version} draft={item.draft!} language={language} ui={lang} x={x} />
+            <DraftEditor key={item.version} itemId={item.id} version={item.version} draft={item.draft!} meta={item.meta} language={language} ui={lang} t={t} />
             <ActionForm action={reviseDraftAction} resetOnSuccess className="mt-4 border-t border-mist pt-3">
               {versioned}
               <label className="label block" htmlFor="request">
@@ -191,7 +204,7 @@ export default async function ItemPage({ params }: { params: Promise<{ lang: str
                     name="template"
                     value={kind}
                     pendingLabel={x.working}
-                    className={kind === suggestImage(channel, { body: item.draft! }).kind ? "btn-primary" : "btn-quiet"}
+                    className={kind === suggestImage(platform, itemContent(item)).kind ? "btn-primary" : "btn-quiet"}
                   >
                     {t.postImage.kinds[kind]}
                   </SubmitButton>
@@ -211,8 +224,8 @@ export default async function ItemPage({ params }: { params: Promise<{ lang: str
             <div className="max-w-sm">{image}</div>
             <PostImageEditor
               key={JSON.stringify(item.image)}
-              platform={channel}
-              content={{ body: item.draft!, image: item.image! }}
+              platform={platform as "linkedin" | "telegram" | "website"}
+              content={{ ...itemContent(item), image: item.image! }}
               hidden={hidden}
               dirty={false}
               language={language}
@@ -269,7 +282,8 @@ export default async function ItemPage({ params }: { params: Promise<{ lang: str
       )}
 
       <ol className="mt-6 space-y-3">
-        {POST_STEPS.map((id, index) => {
+        {stepsFor(channel).map((id) => {
+          const index = POST_STEPS.indexOf(id);
           // Writing the post has no form of its own once there is a text: reviewing it is the next step.
           if (id === "draft" && index < at) return null;
           // With no image chosen there is no image step to show.
@@ -286,7 +300,7 @@ export default async function ItemPage({ params }: { params: Promise<{ lang: str
               <div className="flex items-center justify-between gap-2">
                 <h2 className="font-semibold">
                   {done && <span aria-hidden>✓ </span>}
-                  {x.steps[id]}
+                  {names[id]}
                 </h2>
                 {done && !item.pieceId && REOPENABLE.includes(id) && (
                   <ActionForm action={reopenStepAction}>

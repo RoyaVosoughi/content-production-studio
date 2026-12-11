@@ -24,6 +24,7 @@ export default async function TabPage({ params }: { params: Promise<{ lang: stri
   ]);
   const open = items.filter((item) => !item.pieceId);
   const sent = items.filter((item) => item.pieceId);
+  const names = channel === "blog" ? { ...x.steps, ...x.blogSteps } : x.steps;
 
   const row = (item: StudioItem) => {
     const step = currentStep(item);
@@ -33,7 +34,7 @@ export default async function TabPage({ params }: { params: Promise<{ lang: stri
           <span className="block font-medium" dir={textDirection(item.language)}>
             {item.topic}
           </span>
-          <span className="mt-1 block text-sm text-ink-soft">{step === "done" ? x.sentDone : x.next.replace("{step}", x.steps[step])}</span>
+          <span className="mt-1 block text-sm text-ink-soft">{step === "done" ? x.sentDone : x.next.replace("{step}", names[step])}</span>
         </Link>
       </li>
     );
