@@ -112,6 +112,18 @@ export const CoverTitlesSchema = z.object({
   titles: z.array(z.string()).describe("Three different cover titles of at most 8 words each, the first being the best"),
 });
 
+/** The Reels tab's script: the parts of the video, from the hook to the call to action. */
+export const ReelScriptSchema = z.object({
+  script: z
+    .array(
+      z.object({
+        say: z.string().describe("What the author says in this part, in their own spoken words"),
+        show: z.string().describe("What the camera shows meanwhile: the shot, a screen recording, or what they hold up"),
+      }),
+    )
+    .describe("4 to 7 parts in order; the first says the hook and the last is the call to action"),
+});
+
 export const VideoPieceSchema = z.object({
   title: z.string().describe("The video's title, at most 90 characters"),
   script: z
@@ -454,6 +466,29 @@ export interface WritingModel {
   ): Promise<z.infer<typeof CarouselCaptionSchema>>;
   /** Three titles for the cover slide. */
   writeCoverTitles(context: WritingContext, input: { topic: string; slides: Slide[]; request: string }): Promise<z.infer<typeof CoverTitlesSchema>>;
+  /** The Reels tab's script, spoken to camera, opening with the chosen hook; or a change to it the author asked for. */
+  writeReelScript(
+    context: WritingContext,
+    input: {
+      topic: string;
+      goal: Goal;
+      angle: string;
+      source: { url: string; title: string; summary: string; text: string } | null;
+      hook: string;
+      previous: ScriptPart[] | null;
+      request: string;
+    },
+  ): Promise<z.infer<typeof ReelScriptSchema>>;
+  /** The reel's caption and hashtags, from its hook and script (or its topic alone for a video that exists). */
+  writeReelCaption(
+    context: WritingContext,
+    input: { topic: string; goal: Goal; hook: string; script: ScriptPart[] | null; previous: { caption: string; hashtags: string[] } | null; request: string },
+  ): Promise<z.infer<typeof CarouselCaptionSchema>>;
+  /** Three titles for the reel's cover. */
+  writeReelCoverTitles(
+    context: WritingContext,
+    input: { topic: string; hook: string; script: ScriptPart[] | null; request: string },
+  ): Promise<z.infer<typeof CoverTitlesSchema>>;
   /** A new template's look from its name and type, or a change to it the author asked for. */
   designTemplate(
     context: WritingContext,

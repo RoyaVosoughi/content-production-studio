@@ -1,0 +1,500 @@
+import Link from "next/link";
+import type { ReactNode } from "react";
+import {
+  answerAngleAction,
+  approveReelCaptionAction,
+  approveScriptAction,
+  chooseBranchAction,
+  chooseGoalAction,
+  chooseHookAction,
+  chooseReelTitleAction,
+  discardItemAction,
+  makeReelCoverAction,
+  reelHooksAction,
+  reelTitlesAction,
+  reopenStepAction,
+  saveReelCaptionAction,
+  saveReelHashtagsAction,
+  saveScriptAction,
+  sendItemAction,
+  sourceTextAction,
+  undoScriptAction,
+  writeReelCaptionAction,
+  writeScriptAction,
+} from "@/app/actions";
+import { hashtagLine } from "@/lib/carousel";
+import type { studioItems } from "@/lib/db/schema";
+import { hookLimit } from "@/lib/hooks";
+import type { Strings } from "@/lib/i18n";
+import { textDirection, uiLocale, type UiLanguage } from "@/lib/language";
+import { GOALS, REEL_STEPS, reelStep, type ReelStep } from "@/lib/pipeline-steps";
+import { INSTAGRAM_HASHTAG_LIMIT } from "@/lib/platforms";
+import { reelOf, SCRIPT_LIMITS } from "@/lib/reels";
+import { slideBrand } from "@/lib/slides";
+import type { Template } from "@/lib/template-library";
+import { ActionForm, SubmitButton } from "./action-form";
+import { ImageFrame } from "./post-image-editor";
+
+type Item = typeof studioItems.$inferSelect;
+
+/** The steps that can be opened again once answered. The others follow from these. */
+const REOPENABLE: ReelStep[] = ["topic", "angle", "branch", "hook", "script", "caption", "hashtags", "titles", "cover"];
+/** Empty rows at the end of the script, for parts you want to add. */
+const SPARE_PARTS = 2;
+
+/** One reel's steps, in order: what is answered, the step waiting for you, and what comes after. */
+export function ReelItem({
+  item,
+  lang,
+  t,
+  library,
+  profile,
+  ideaId,
+}: {
+  item: Item;
+  lang: UiLanguage;
+  t: Strings;
+  /** Approved templates of the Reels cover kind. */
+  library: Template[];
+  profile: Parameters<typeof slideBrand>[0];
+  ideaId: string | null;
+}) {
+  const x = t.tabs;
+  const r = x.reel;
+  const names = { ...x.steps, ...x.reelSteps };
+  const data = reelOf(item);
+  const step = reelStep(item);
+  const at = step === "done" ? REEL_STEPS.length : REEL_STEPS.indexOf(step);
+  const dir = textDirection(item.language);
+  const language = item.language as "en" | "fa";
+  const number = (value: number) => value.toLocaleString(uiLocale(lang));
+  const hidden = <input type="hidden" name="itemId" value={item.id} />;
+  const script = data.script ?? [];
+  // The brand's colours for the cover picture.
+  const brand = slideBrand(profile);
+  const cover = data.cover && (
+    <div className="max-w-[14rem]">
+      <ImageFrame image={data.cover} language={language} brand={brand} title={data.cover.heading} />
+    </div>
+  );
+
+  /** A feedback box that asks the writer for a change. */
+  const feedback = (action: typeof writeScriptAction, label: string, required = true) => (
+    <ActionForm action={action} resetOnSuccess className="mt-4 border-t border-mist pt-3">
+      {hidden}
+      <label className="label block" htmlFor={`request-${label}`}>
+        {label}
+      </label>
+      <textarea id={`request-${label}`} name="request" rows={2} maxLength={2000} dir="auto" required={required} className="field mt-1" placeholder={x.feedbackPlaceholder} />
+      <div className="mt-2">
+        <SubmitButton pendingLabel={x.writing}>{x.rewrite}</SubmitButton>
+      </div>
+    </ActionForm>
+  );
+
+  const answered: Record<ReelStep, ReactNode> = {
+    topic: (
+      <p>
+        <span className="rounded-full bg-cobalt/20 px-2 py-0.5 text-xs font-semibold">{item.goal && x.goals[item.goal as keyof typeof x.goals]}</span>
+      </p>
+    ),
+    fetch: <p className="text-ink-soft">{item.article ? x.readDone.replace("{count}", number(item.article.length)) : x.noLink}</p>,
+    angle: item.angle ? <p dir={dir}>{item.angle}</p> : <p className="text-ink-soft">{x.noViewGiven}</p>,
+    branch: <p className="text-ink-soft">{data.branch === "new" ? r.branchNewDone : r.branchExistingDone}</p>,
+    hook: <p dir={dir}>{data.hook}</p>,
+    script: <p className="text-ink-soft">{r.partsCount.replace("{count}", number(script.length))}</p>,
+    caption: (
+      <p dir={dir} className="whitespace-pre-wrap break-words">
+        {data.caption}
+      </p>
+    ),
+    hashtags: (
+      <p dir="auto" className="break-words">
+        {hashtagLine(data.hashtags)}
+      </p>
+    ),
+    titles: <p dir={dir}>{data.coverTitle}</p>,
+    cover: (
+      <>
+        <p className="mb-2 text-ink-soft">{data.styleName ? r.coverStyleNow.replace("{name}", data.styleName) : r.coverBrandNow}</p>
+        {cover}
+      </>
+    ),
+    publish: (
+      <p>
+        {x.sentDone}{" "}
+        {ideaId && (
+          <Link href={`/${lang}/ideas/${ideaId}/content#post-reel`} className="font-semibold text-cobalt underline underline-offset-2">
+            {x.openPost}
+          </Link>
+        )}
+      </p>
+    ),
+  };
+
+  const waiting = (id: ReelStep): ReactNode => {
+    switch (id) {
+      case "topic":
+        return (
+          <ActionForm action={chooseGoalAction}>
+            {hidden}
+            <p className="mb-2">{x.goalAsk}</p>
+            <div className="flex flex-wrap gap-2">
+              {GOALS.map((goal) => (
+                <SubmitButton key={goal} name="goal" value={goal} pendingLabel={x.working}>
+                  {x.goals[goal]}
+                </SubmitButton>
+              ))}
+            </div>
+          </ActionForm>
+        );
+      case "fetch":
+        return (
+          <ActionForm action={sourceTextAction}>
+            {hidden}
+            <p className="mb-2">{x.readFailed}</p>
+            <label className="label block" htmlFor="source">
+              {x.sourceText}
+            </label>
+            <textarea id="source" name="source" rows={6} maxLength={6000} dir="auto" className="field mt-1" />
+            <div className="mt-2 flex flex-wrap gap-2">
+              <SubmitButton name="mode" value="use" pendingLabel={x.saving} className="btn-primary">
+                {x.useText}
+              </SubmitButton>
+              <SubmitButton name="mode" value="skip" pendingLabel={x.saving}>
+                {x.skipText}
+              </SubmitButton>
+            </div>
+          </ActionForm>
+        );
+      case "angle":
+        return (
+          <ActionForm action={answerAngleAction}>
+            {hidden}
+            <label className="block" htmlFor="angle">
+              {x.angleAsk}
+            </label>
+            <textarea id="angle" name="angle" rows={3} maxLength={2000} dir="auto" className="field mt-2" placeholder={x.anglePlaceholder} />
+            <div className="mt-2 flex flex-wrap gap-2">
+              <SubmitButton name="mode" value="mine" pendingLabel={x.working} className="btn-primary">
+                {x.useAngle}
+              </SubmitButton>
+              <SubmitButton name="mode" value="skip" pendingLabel={x.working}>
+                {x.noAngle}
+              </SubmitButton>
+            </div>
+          </ActionForm>
+        );
+      case "branch":
+        return (
+          <ActionForm action={chooseBranchAction}>
+            {hidden}
+            <p className="mb-2">{r.branchAsk}</p>
+            <div className="flex flex-wrap gap-2">
+              <SubmitButton name="branch" value="new" pendingLabel={x.writing} className="btn-primary">
+                {r.branchNew}
+              </SubmitButton>
+              <SubmitButton name="branch" value="existing" pendingLabel={x.writing}>
+                {r.branchExisting}
+              </SubmitButton>
+            </div>
+          </ActionForm>
+        );
+      case "hook":
+        if (data.hooks.length === 0) {
+          return (
+            <ActionForm action={reelHooksAction}>
+              {hidden}
+              <SubmitButton pendingLabel={x.writing} className="btn-primary">
+                {r.retryHooks}
+              </SubmitButton>
+            </ActionForm>
+          );
+        }
+        return (
+          <>
+            <ActionForm action={chooseHookAction}>
+              {hidden}
+              <p className="mb-2">{r.hookAsk}</p>
+              <ul className="space-y-1" dir={dir}>
+                {data.hooks.map((option, index) => (
+                  <li key={option.text}>
+                    <label className="flex items-start gap-2">
+                      <input type="radio" name="hook" value={option.text} defaultChecked={index === 0} className="mt-1" />
+                      <span>
+                        <span className="me-2 rounded-full bg-cobalt/20 px-2 py-0.5 text-xs font-semibold">{r.hookKinds[option.kind]}</span>
+                        {option.text}
+                      </span>
+                    </label>
+                  </li>
+                ))}
+              </ul>
+              <label className="label mt-3 block" htmlFor="own-hook">
+                {r.hookOwn}
+              </label>
+              <input id="own-hook" name="own" dir={dir} maxLength={hookLimit("reel")} className="field mt-1" />
+              <div className="mt-2">
+                <SubmitButton pendingLabel={x.saving} className="btn-primary">
+                  {r.hookUse}
+                </SubmitButton>
+              </div>
+            </ActionForm>
+            <ActionForm action={reelHooksAction} className="mt-2">
+              {hidden}
+              <SubmitButton pendingLabel={x.writing}>{r.hooksNew}</SubmitButton>
+            </ActionForm>
+          </>
+        );
+      case "script":
+        if (!data.script) {
+          return (
+            <ActionForm action={writeScriptAction}>
+              {hidden}
+              <SubmitButton pendingLabel={x.writing} className="btn-primary">
+                {r.retryScript}
+              </SubmitButton>
+            </ActionForm>
+          );
+        }
+        return (
+          <>
+            <p className="mb-2 text-ink-soft">{r.scriptHint}</p>
+            {/* Keyed by the version, so a new script shows in the boxes. */}
+            <ActionForm action={saveScriptAction} key={item.version}>
+              {hidden}
+              <input type="hidden" name="version" value={item.version} />
+              <ol className="space-y-3">
+                {[...script, ...Array.from({ length: Math.max(0, Math.min(SPARE_PARTS, SCRIPT_LIMITS.parts - script.length)) }, () => ({ say: "", show: "" }))].map((part, index) => (
+                  <li key={index} className="rounded-lg border border-mist p-3">
+                    <p className="label">{r.part.replace("{n}", number(index + 1))}</p>
+                    <label className="mt-1 block text-xs text-ink-soft" htmlFor={`say-${index}`}>
+                      {r.say}
+                    </label>
+                    <textarea id={`say-${index}`} name="say" rows={2} maxLength={SCRIPT_LIMITS.say} dir={dir} className="field mt-1" defaultValue={part.say} />
+                    <label className="mt-2 block text-xs text-ink-soft" htmlFor={`show-${index}`}>
+                      {r.show}
+                    </label>
+                    <textarea id={`show-${index}`} name="show" rows={1} maxLength={SCRIPT_LIMITS.show} dir={dir} className="field mt-1" defaultValue={part.show} />
+                  </li>
+                ))}
+              </ol>
+              <div className="mt-2">
+                <SubmitButton pendingLabel={x.saving}>{r.saveScript}</SubmitButton>
+              </div>
+            </ActionForm>
+            <ActionForm action={approveScriptAction} className="mt-3">
+              {hidden}
+              <input type="hidden" name="version" value={item.version} />
+              <SubmitButton pendingLabel={x.saving} className="btn-primary">
+                {r.approveScript}
+              </SubmitButton>
+              <p className="mt-1 text-xs text-ink-soft">{x.unsavedFirst}</p>
+            </ActionForm>
+            {feedback(writeScriptAction, x.feedback)}
+            {data.previousScript && (
+              <ActionForm action={undoScriptAction} className="mt-2">
+                {hidden}
+                <input type="hidden" name="version" value={item.version} />
+                <SubmitButton pendingLabel={x.saving}>{x.undo}</SubmitButton>
+              </ActionForm>
+            )}
+          </>
+        );
+      case "caption":
+        if (data.caption === null) {
+          return (
+            <ActionForm action={writeReelCaptionAction}>
+              {hidden}
+              <SubmitButton pendingLabel={x.writing} className="btn-primary">
+                {r.retryCaption}
+              </SubmitButton>
+            </ActionForm>
+          );
+        }
+        return (
+          <>
+            <ActionForm action={saveReelCaptionAction} key={data.caption}>
+              {hidden}
+              <label className="label block" htmlFor="caption">
+                {r.caption}
+              </label>
+              <textarea id="caption" name="caption" rows={8} dir={dir} className="field mt-1" defaultValue={data.caption} />
+              <div className="mt-2">
+                <SubmitButton pendingLabel={x.saving}>{r.saveCaption}</SubmitButton>
+              </div>
+            </ActionForm>
+            <ActionForm action={approveReelCaptionAction} className="mt-3">
+              {hidden}
+              <SubmitButton pendingLabel={x.saving} className="btn-primary">
+                {r.approveCaption}
+              </SubmitButton>
+              <p className="mt-1 text-xs text-ink-soft">{x.unsavedFirst}</p>
+            </ActionForm>
+            {feedback(writeReelCaptionAction, x.feedback)}
+          </>
+        );
+      case "hashtags":
+        return (
+          <ActionForm action={saveReelHashtagsAction}>
+            {hidden}
+            <p className="mb-2">{r.hashtagsAsk.replace("{max}", number(INSTAGRAM_HASHTAG_LIMIT))}</p>
+            <label className="label block" htmlFor="hashtags">
+              {r.hashtagsLabel}
+            </label>
+            <textarea id="hashtags" name="hashtags" rows={3} dir="auto" className="field mt-1" defaultValue={hashtagLine(data.hashtags)} />
+            <p className="mt-1 text-xs text-ink-soft">
+              {r.hashtagsCount.replace("{count}", number(data.hashtags.length)).replace("{max}", number(INSTAGRAM_HASHTAG_LIMIT))}
+            </p>
+            <div className="mt-2">
+              <SubmitButton pendingLabel={x.saving} className="btn-primary">
+                {r.useHashtags}
+              </SubmitButton>
+            </div>
+          </ActionForm>
+        );
+      case "titles":
+        return (
+          <>
+            <p className="mb-2">{r.titleAsk}</p>
+            {data.coverTitles.length === 0 ? (
+              <ActionForm action={reelTitlesAction}>
+                {hidden}
+                <SubmitButton pendingLabel={x.writing}>{r.titleSuggest}</SubmitButton>
+              </ActionForm>
+            ) : (
+              <>
+                <ActionForm action={chooseReelTitleAction}>
+                  {hidden}
+                  <ul className="space-y-1" dir={dir}>
+                    {data.coverTitles.map((title, index) => (
+                      <li key={title}>
+                        <label className="flex items-start gap-2">
+                          <input type="radio" name="title" value={title} defaultChecked={index === 0} className="mt-1" />
+                          <span>{title}</span>
+                        </label>
+                      </li>
+                    ))}
+                  </ul>
+                  <label className="label mt-3 block" htmlFor="own-title">
+                    {r.titleOwn}
+                  </label>
+                  <input id="own-title" name="own" dir={dir} maxLength={90} className="field mt-1" />
+                  <div className="mt-2">
+                    <SubmitButton pendingLabel={x.saving} className="btn-primary">
+                      {r.titleUse}
+                    </SubmitButton>
+                  </div>
+                </ActionForm>
+                {feedback(reelTitlesAction, r.titleChangeAsk)}
+              </>
+            )}
+          </>
+        );
+      case "cover":
+        return (
+          <ActionForm action={makeReelCoverAction}>
+            {hidden}
+            <p className="mb-2">{r.coverAsk}</p>
+            <p className="label">{r.coverStyle}</p>
+            {library.length === 0 && (
+              <p className="mt-1 text-ink-soft">
+                {r.coverNone}{" "}
+                <Link href={`/${lang}/templates`} className="underline underline-offset-2 hover:text-cobalt">
+                  {r.coverOpen}
+                </Link>
+              </p>
+            )}
+            <select name="templateId" className="field mt-1 w-auto" aria-label={r.coverStyle} defaultValue="">
+              <option value="">{r.coverBrand}</option>
+              {library.map((template) => (
+                <option key={template.id} value={template.id}>
+                  {template.name}
+                </option>
+              ))}
+            </select>
+            <label className="label mt-3 block" htmlFor="photo">
+              {r.coverPhoto}
+            </label>
+            <input id="photo" type="file" name="photo" accept="image/jpeg,image/png,image/webp" className="mt-1 max-w-full text-sm" />
+            <div className="mt-3">
+              <SubmitButton pendingLabel={x.working} className="btn-primary">
+                {r.coverMake}
+              </SubmitButton>
+            </div>
+          </ActionForm>
+        );
+      case "publish":
+        return (
+          <>
+            {cover}
+            <ActionForm action={sendItemAction} className="mt-3">
+              {hidden}
+              <p className="mb-2 text-ink-soft">{r.publishHint}</p>
+              <SubmitButton pendingLabel={x.sending} className="btn-primary">
+                {x.send}
+              </SubmitButton>
+            </ActionForm>
+            <p className="mt-3 text-xs text-ink-soft">{r.notYet}</p>
+          </>
+        );
+    }
+  };
+
+  return (
+    <>
+      <Link href={`/${lang}/studio/reels`} className="text-sm text-ink-soft underline underline-offset-2 hover:text-cobalt">
+        {x.back} · {t.news.channels.reels}
+      </Link>
+      <h1 className="mt-3 font-display text-3xl font-semibold leading-tight" dir={dir}>
+        {item.topic}
+      </h1>
+      {item.sourceUrl && (
+        <p className="mt-1 break-all text-sm" dir="ltr">
+          <a href={item.sourceUrl} target="_blank" rel="noreferrer" className="text-ink-soft underline underline-offset-2 hover:text-cobalt">
+            {item.sourceUrl}
+          </a>
+        </p>
+      )}
+
+      <ol className="mt-6 space-y-3">
+        {REEL_STEPS.map((id, index) => {
+          // An existing video has no script to write.
+          if (id === "script" && data.branch === "existing") return null;
+          const here = step === id;
+          const done = index < at;
+          return (
+            <li
+              key={id}
+              aria-current={here ? "step" : undefined}
+              className={`rounded-xl border p-4 text-sm ${here ? "border-cobalt bg-paper" : "border-mist"} ${!here && !done ? "opacity-50" : ""}`}
+              data-step={id}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="font-semibold">
+                  {done && <span aria-hidden>✓ </span>}
+                  {names[id]}
+                </h2>
+                {done && !item.pieceId && REOPENABLE.includes(id) && (
+                  <ActionForm action={reopenStepAction}>
+                    {hidden}
+                    <input type="hidden" name="step" value={id} />
+                    <SubmitButton pendingLabel={x.working}>{x.change}</SubmitButton>
+                  </ActionForm>
+                )}
+              </div>
+              {(here || done) && <div className="mt-2">{here ? waiting(id) : answered[id]}</div>}
+            </li>
+          );
+        })}
+      </ol>
+
+      {!item.pieceId && (
+        <ActionForm action={discardItemAction} className="mt-6">
+          {hidden}
+          <input type="hidden" name="ui" value={lang} />
+          <SubmitButton pendingLabel={x.discarding}>{x.discard}</SubmitButton>
+        </ActionForm>
+      )}
+    </>
+  );
+}

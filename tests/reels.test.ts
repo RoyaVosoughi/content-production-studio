@@ -1,0 +1,287 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { WritingModel } from "@/lib/ai/types";
+import { getPieces } from "@/lib/content";
+import { answerAngle, chooseGoal, requireItem, reopenStep, sendToPublish, startFromInput } from "@/lib/pipeline";
+import { reelStep } from "@/lib/pipeline-steps";
+import {
+  approveCaption,
+  approveScript,
+  chooseBranch,
+  chooseCoverTitle,
+  chooseHook,
+  makeCover,
+  proposeCoverTitles,
+  saveCaption,
+  saveHashtags,
+  saveScript,
+  undoScript,
+  writeCaption,
+  writeHooks,
+  writeScript,
+} from "@/lib/reels";
+import type { StudioDeps } from "@/lib/studio";
+import { approveTemplate, createTemplate } from "@/lib/template-library";
+import { LOOK_DEFAULT } from "@/lib/templates";
+import { studioDb } from "./fixtures/brand";
+
+const HOOKS = [
+  { kind: "question", text: "Why do orders vanish on the phone?" },
+  { kind: "bold", text: "Your phone is costing you sales." },
+  { kind: "number", text: "Three calls a day, all missed." },
+];
+const SCRIPT = [
+  { say: "Why do orders vanish on the phone?", show: "Close-up" },
+  { say: "Because you can't answer while you bake.", show: "You at the oven" },
+  { say: "Follow for more.", show: "Close-up" },
+];
+
+let deps: StudioDeps;
+let writeReelHooks: ReturnType<typeof vi.fn>;
+let writeReelScript: ReturnType<typeof vi.fn>;
+let writeReelCaption: ReturnType<typeof vi.fn>;
+let writeReelCoverTitles: ReturnType<typeof vi.fn>;
+
+beforeEach(async () => {
+  writeReelHooks = vi.fn(async () => HOOKS);
+  writeReelScript = vi.fn(async () => ({ script: SCRIPT }));
+  writeReelCaption = vi.fn(async () => ({ caption: "Orders slip away on the phone.", hashtags: ["#bakery", "orders", "Bakery"] }));
+  writeReelCoverTitles = vi.fn(async () => ({ titles: ["Stop losing orders", "Your phone costs you sales", "Stop losing orders"] }));
+  deps = {
+    db: await studioDb(),
+    writer: {
+      writeHooks: writeReelHooks,
+      writeReelScript,
+      writeReelCaption,
+      writeReelCoverTitles,
+      designTemplate: vi.fn(async () => ({ ...LOOK_DEFAULT, background: "deep" })),
+      learn: vi.fn(),
+    } as unknown as WritingModel,
+    searcher: { search: vi.fn() },
+  };
+});
+
+const stepOf = async (id: string) => reelStep(await requireItem(deps.db, id));
+const version = async (id: string) => (await requireItem(deps.db, id)).version;
+const dataOf = async (id: string) => (await requireItem(deps.db, id)).reel!;
+
+/** An item taken to the choice between a new video and one you have. */
+async function atBranch() {
+  const id = await startFromInput(deps.db, "en", "reels", "Ordering without the phone");
+  await chooseGoal(deps, id, "trust");
+  await answerAngle(deps, id, "Phones lose orders.");
+  return id;
+}
+
+/** A new video taken to the end: everything approved, ready to send. */
+async function finishedNew() {
+  const id = await atBranch();
+  await chooseBranch(deps, id, "new");
+  await chooseHook(deps.db, id, HOOKS[0].text);
+  await writeScript(deps, id);
+  await approveScript(deps.db, id, await version(id));
+  await writeCaption(deps, id);
+  await approveCaption(deps.db, id);
+  await saveHashtags(deps.db, id, "#bakery #orders");
+  await proposeCoverTitles(deps, id);
+  await chooseCoverTitle(deps.db, id, "Stop losing orders");
+  await makeCover(deps.db, id, null);
+  return id;
+}
+
+describe("the reel's steps", () => {
+  it("go in order for a new video, and each waits for its own answer", async () => {
+    const id = await startFromInput(deps.db, "en", "reels", "Ordering without the phone");
+    expect(await stepOf(id)).toBe("topic");
+    await chooseGoal(deps, id, "trust");
+    expect(await stepOf(id)).toBe("angle");
+    await answerAngle(deps, id, "");
+    // Nothing is written until you say whether the video is new.
+    expect(await stepOf(id)).toBe("branch");
+    expect(writeReelHooks).not.toHaveBeenCalled();
+    await chooseBranch(deps, id, "new");
+    expect(await stepOf(id)).toBe("hook");
+    expect((await dataOf(id)).hooks).toHaveLength(3);
+    await chooseHook(deps.db, id, HOOKS[1].text);
+    expect(await stepOf(id)).toBe("script");
+    await writeScript(deps, id);
+    // The writer made the script, but it still waits for your approval.
+    expect(await stepOf(id)).toBe("script");
+    await approveScript(deps.db, id, await version(id));
+    expect(await stepOf(id)).toBe("caption");
+    await writeCaption(deps, id);
+    await approveCaption(deps.db, id);
+    expect(await stepOf(id)).toBe("hashtags");
+    await saveHashtags(deps.db, id, "bakery orders");
+    expect(await stepOf(id)).toBe("titles");
+    await chooseCoverTitle(deps.db, id, "A better cover");
+    expect(await stepOf(id)).toBe("cover");
+    await makeCover(deps.db, id, null);
+    expect(await stepOf(id)).toBe("publish");
+  });
+
+  it("skip the script for a video you already have", async () => {
+    const id = await atBranch();
+    await chooseBranch(deps, id, "existing");
+    await chooseHook(deps.db, id, HOOKS[0].text);
+    expect(await stepOf(id)).toBe("caption");
+    await expect(writeScript(deps, id)).rejects.toThrow(/hook/);
+    await writeCaption(deps, id);
+    expect(writeReelCaption).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ script: null }));
+  });
+
+  it("refuse a step that comes before its turn", async () => {
+    const id = await startFromInput(deps.db, "en", "reels", "Ordering without the phone");
+    await expect(chooseBranch(deps, id, "new")).rejects.toThrow(/Finish the steps/);
+    await chooseGoal(deps, id, "trust");
+    await answerAngle(deps, id, "");
+    await expect(writeHooks(deps, id)).rejects.toThrow(/new video or existing/);
+    await expect(chooseBranch(deps, id, "both")).rejects.toThrow(/Choose new video/);
+    await chooseBranch(deps, id, "new");
+    await expect(writeCaption(deps, id)).rejects.toThrow(/hook/);
+    await chooseHook(deps.db, id, HOOKS[0].text);
+    await expect(writeCaption(deps, id)).rejects.toThrow(/Approve the script/);
+  });
+});
+
+describe("the hook", () => {
+  it("can be yours, and must fit before 'see more'", async () => {
+    const id = await atBranch();
+    await chooseBranch(deps, id, "new");
+    await chooseHook(deps.db, id, "My own opening");
+    expect((await dataOf(id)).hook).toBe("My own opening");
+    await expect(chooseHook(deps.db, id, "x".repeat(200))).rejects.toThrow(/up to 125/);
+    await expect(chooseHook(deps.db, id, "  ")).rejects.toThrow(/Choose a hook/);
+  });
+
+  it("changing it clears the script and what was built on it", async () => {
+    const id = await finishedNew();
+    await chooseHook(deps.db, id, HOOKS[2].text);
+    expect(await dataOf(id)).toMatchObject({ hook: HOOKS[2].text, script: null, scriptApproved: false, caption: null, hashtagsDone: false, coverTitle: null, coverDone: false });
+    expect(await stepOf(id)).toBe("script");
+  });
+});
+
+describe("the script", () => {
+  it("opens with the hook even when the writer opened another way", async () => {
+    const id = await atBranch();
+    await chooseBranch(deps, id, "new");
+    await chooseHook(deps.db, id, HOOKS[1].text);
+    await writeScript(deps, id);
+    expect((await dataOf(id)).script![0].say).toBe(HOOKS[1].text);
+  });
+
+  it("can be edited, and undone, but not without its hook", async () => {
+    const id = await atBranch();
+    await chooseBranch(deps, id, "new");
+    await chooseHook(deps.db, id, HOOKS[0].text);
+    await writeScript(deps, id);
+    const edited = [{ ...SCRIPT[0] }, { say: "A shorter middle.", show: "" }, { ...SCRIPT[2] }];
+    await saveScript(deps.db, id, await version(id), edited);
+    expect((await dataOf(id)).script).toHaveLength(3);
+    expect((await dataOf(id)).script![1].say).toBe("A shorter middle.");
+    await expect(saveScript(deps.db, id, await version(id), [{ say: "No hook here", show: "" }])).rejects.toThrow(/open with your hook/);
+    await undoScript(deps.db, id, await version(id));
+    expect((await dataOf(id)).script![1].say).toBe(SCRIPT[1].say);
+  });
+
+  it("refuses an edit made on an old version of the page", async () => {
+    const id = await atBranch();
+    await chooseBranch(deps, id, "new");
+    await chooseHook(deps.db, id, HOOKS[0].text);
+    await writeScript(deps, id);
+    const old = await version(id);
+    await writeScript(deps, id, "Make it shorter");
+    await expect(saveScript(deps.db, id, old, SCRIPT)).rejects.toThrow(/changed since/);
+    expect(writeReelScript).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ request: "Make it shorter", previous: SCRIPT }));
+  });
+
+  it("must be free of square-bracket placeholders to be approved", async () => {
+    writeReelScript.mockResolvedValueOnce({ script: [SCRIPT[0], { say: "Tell [your story] here.", show: "" }] });
+    const id = await atBranch();
+    await chooseBranch(deps, id, "new");
+    await chooseHook(deps.db, id, HOOKS[0].text);
+    await writeScript(deps, id);
+    await expect(approveScript(deps.db, id, await version(id))).rejects.toThrow(/square brackets/);
+  });
+});
+
+describe("the caption, hashtags and cover", () => {
+  it("keep each hashtag once and check the count in code", async () => {
+    const id = await atBranch();
+    await chooseBranch(deps, id, "existing");
+    await chooseHook(deps.db, id, HOOKS[0].text);
+    await writeCaption(deps, id);
+    expect((await dataOf(id)).hashtags).toEqual(["bakery", "orders"]);
+    await expect(saveHashtags(deps.db, id, "bakery")).rejects.toThrow(/Approve the caption/);
+    await saveCaption(deps.db, id, "My own caption");
+    await approveCaption(deps.db, id);
+    await expect(saveHashtags(deps.db, id, Array.from({ length: 31 }, (_, n) => `tag${n}`).join(" "))).rejects.toThrow(/up to 30/);
+  });
+
+  it("takes the title you tick or write, and the look of an approved Reels cover template", async () => {
+    const id = await finishedNew();
+    const cover = (await dataOf(id)).cover!;
+    expect(cover).toMatchObject({ kind: "cover", size: "tall", heading: "Stop losing orders" });
+    expect(cover.look).toBeUndefined();
+
+    const made = await createTemplate(deps, "en", { name: "Dark", type: "reels_cover", samples: [] });
+    await expect(makeCover(deps.db, id, made)).rejects.toThrow(/approved Reels cover/);
+    await approveTemplate(deps.db, made);
+    await makeCover(deps.db, id, made, "cover.jpg");
+    expect((await dataOf(id)).cover).toMatchObject({ look: { background: "deep" }, photo: "cover.jpg" });
+    expect((await dataOf(id)).styleName).toBe("Dark");
+
+    const carousel = await createTemplate(deps, "en", { name: "Slides", type: "carousel", samples: [] });
+    await approveTemplate(deps.db, carousel);
+    await expect(makeCover(deps.db, id, carousel)).rejects.toThrow(/Reels cover/);
+  });
+});
+
+describe("going back", () => {
+  it("to a step clears it and the steps after it, and the earlier answers stay", async () => {
+    const id = await finishedNew();
+    await reopenStep(deps.db, id, "caption");
+    expect(await stepOf(id)).toBe("caption");
+    expect(await dataOf(id)).toMatchObject({ caption: null, hashtagsDone: false, coverDone: false, coverTitle: null, branch: "new", scriptApproved: true });
+    await reopenStep(deps.db, id, "angle");
+    const item = await requireItem(deps.db, id);
+    expect(item).toMatchObject({ angle: null, reel: null });
+    expect(reelStep(item)).toBe("angle");
+  });
+});
+
+describe("sending to publish", () => {
+  it("makes one Instagram Reel post with the caption, cover title, cover picture and script", async () => {
+    const id = await finishedNew();
+    const { ideaId } = await sendToPublish(deps.db, id);
+    expect((await sendToPublish(deps.db, id)).ideaId).toBe(ideaId);
+    const [post] = (await getPieces(deps.db, ideaId)).filter((piece) => piece.platform === "reel");
+    expect(post.current.content).toMatchObject({
+      body: "Orders slip away on the phone.\n\n#bakery #orders",
+      title: "Stop losing orders",
+      script: SCRIPT,
+      image: { kind: "cover", size: "tall", heading: "Stop losing orders" },
+    });
+    expect(await stepOf(id)).toBe("done");
+  });
+
+  it("sends an existing video with no script, to be uploaded on the post", async () => {
+    const id = await atBranch();
+    await chooseBranch(deps, id, "existing");
+    await chooseHook(deps.db, id, HOOKS[0].text);
+    await writeCaption(deps, id);
+    await approveCaption(deps.db, id);
+    await saveHashtags(deps.db, id, "bakery");
+    await chooseCoverTitle(deps.db, id, "Stop losing orders");
+    await makeCover(deps.db, id, null);
+    const { ideaId } = await sendToPublish(deps.db, id);
+    const [post] = (await getPieces(deps.db, ideaId)).filter((piece) => piece.platform === "reel");
+    expect(post.current.content.script).toBeUndefined();
+    expect(post.current.content.title).toBe("Stop losing orders");
+  });
+
+  it("only after every step is finished", async () => {
+    const id = await atBranch();
+    await expect(sendToPublish(deps.db, id)).rejects.toThrow(/Finish the steps/);
+  });
+});

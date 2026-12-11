@@ -6,7 +6,7 @@ import { StudioTabs } from "@/components/studio-tabs";
 import { textDirection, uiLocale } from "@/lib/language";
 import { isNewsChannel } from "@/lib/news-channels";
 import { listItems, listQueue, type StudioItem } from "@/lib/pipeline";
-import { carouselStep, currentStep, isBuiltTab } from "@/lib/pipeline-steps";
+import { carouselStep, currentStep, isBuiltTab, reelStep } from "@/lib/pipeline-steps";
 import { readyPage } from "@/lib/view";
 
 export const dynamic = "force-dynamic";
@@ -24,10 +24,10 @@ export default async function TabPage({ params }: { params: Promise<{ lang: stri
   ]);
   const open = items.filter((item) => !item.pieceId);
   const sent = items.filter((item) => item.pieceId);
-  const names: Record<string, string> = channel === "blog" ? { ...x.steps, ...x.blogSteps } : channel === "carousel" ? { ...x.steps, ...x.carouselSteps } : channel === "story" ? { ...x.steps, ...x.storySteps } : x.steps;
+  const names: Record<string, string> = channel === "blog" ? { ...x.steps, ...x.blogSteps } : channel === "carousel" ? { ...x.steps, ...x.carouselSteps } : channel === "reels" ? { ...x.steps, ...x.reelSteps } : channel === "story" ? { ...x.steps, ...x.storySteps } : x.steps;
 
   const row = (item: StudioItem) => {
-    const step = item.channel === "carousel" ? carouselStep(item) : currentStep(item);
+    const step = item.channel === "reels" ? reelStep(item) : item.channel === "carousel" ? carouselStep(item) : currentStep(item);
     return (
       <li key={item.id}>
         <Link href={`/${lang}/studio/${channel}/${item.id}`} className="block rounded-xl border border-mist bg-paper p-4 hover:border-cobalt">

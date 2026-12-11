@@ -14,6 +14,7 @@ import {
   CarouselCaptionSchema,
   CarouselSlidesSchema,
   CoverTitlesSchema,
+  ReelScriptSchema,
   IdeaBatchSchema,
   IdeaDraftSchema,
   IdeaTextBatchSchema, NewsBatchSchema,
@@ -765,6 +766,45 @@ ${studioBrief(goal, angle, topic, source, source?.url ?? "")}${
       );
     },
 
+    writeReelScript(context, { topic, goal, angle, source, hook, previous, request }) {
+      return run(
+        agentForPlatform("reel"),
+        context,
+        `Write the script of one Instagram Reel for {OWNER} about the topic below, spoken to the camera. It lasts 30 to 60 seconds, about 80 to 150 spoken words. Write 4 to 7 parts. In each, say is their spoken words and show is the shot, such as a close-up, their screen, or them holding something up. The first part's say is exactly this hook, word for word: "${hook}". The last part is the call to action. The caption and cover are written later, so don't write them. Use no Markdown symbols, hashtags or emoji.
+
+${studioBrief(goal, angle, topic, source, source?.url ?? "")}${
+          request ? `\n<current_script>${JSON.stringify(previous)}</current_script>\n{OWNER} asked for this change. Leave every part they did not mention as it is, word for word:\n<request>${request}</request>` : ""
+        }`,
+        ReelScriptSchema,
+      );
+    },
+
+    writeReelCaption(context, { topic, goal, hook, script, previous, request }) {
+      return run(
+        agentForPlatform("reel"),
+        context,
+        `Write the caption and hashtags that go with this Instagram Reel for {OWNER}. The goal of the post is to ${GOAL_RULES[goal]}. The caption is 150 to 600 characters, adds context the video doesn't repeat, opens with a line that makes people stop, and ends by asking for one action. Use no Markdown symbols. Keep the hashtags out of the caption: give 3 to 8 relevant ones separately, written without the # sign.
+<topic>${topic}</topic>
+<hook>${hook}</hook>
+<script>${JSON.stringify(script)}</script>${
+          request ? `\n<current>${JSON.stringify(previous)}</current>\n{OWNER} asked for this change:\n<request>${request}</request>` : ""
+        }`,
+        CarouselCaptionSchema,
+      );
+    },
+
+    writeReelCoverTitles(context, { topic, hook, script, request }) {
+      return run(
+        agentForPlatform("reel"),
+        context,
+        `Write three different titles for the cover of this Instagram Reel, each at most 8 words and each a hook that makes people tap it in a grid: one that asks a question, one that promises a result, one that is bold. Use only what the video says.
+<topic>${topic}</topic>
+<hook>${hook}</hook>
+<script>${JSON.stringify(script)}</script>${request ? `\n{OWNER} asked for this change:\n<request>${request}</request>` : ""}`,
+        CoverTitlesSchema,
+      );
+    },
+
     writeImageWords(context, { platform, post, kind, previous, request }) {
       return run(
         agentForPlatform(platform),
@@ -888,5 +928,8 @@ export const studioWriter: WritingModel = {
   writeCarouselSlides: (...args) => activeWriter().writeCarouselSlides(...args),
   writeCarouselCaption: (...args) => activeWriter().writeCarouselCaption(...args),
   writeCoverTitles: (...args) => activeWriter().writeCoverTitles(...args),
+  writeReelScript: (...args) => activeWriter().writeReelScript(...args),
+  writeReelCaption: (...args) => activeWriter().writeReelCaption(...args),
+  writeReelCoverTitles: (...args) => activeWriter().writeReelCoverTitles(...args),
   learn: (...args) => activeWriter().learn(...args),
 };

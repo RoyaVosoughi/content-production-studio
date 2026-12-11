@@ -13,9 +13,10 @@ import type { EditPlan } from "@/lib/db/schema";
 import { savePhoto } from "@/lib/media";
 import * as news from "@/lib/news";
 import * as carousel from "@/lib/carousel";
+import * as reels from "@/lib/reels";
 import * as pipeline from "@/lib/pipeline";
 import * as library from "@/lib/template-library";
-import { CAROUSEL_STEPS, isBuiltTab, POST_STEPS, type BuiltTab } from "@/lib/pipeline-steps";
+import { CAROUSEL_STEPS, isBuiltTab, POST_STEPS, REEL_STEPS, type BuiltTab } from "@/lib/pipeline-steps";
 import { StudioError } from "@/lib/errors";
 import { STRINGS } from "@/lib/i18n";
 import { isContentLanguage, isUiLanguage, uiLocale, type Language, type UiLanguage } from "@/lib/language";
@@ -70,6 +71,13 @@ function versionFrom(form: FormData, name = "version"): number {
 function requestFrom(form: FormData): string {
   const request = text(form, "request");
   if (!request) throw new StudioError("Describe what should change.");
+  if (request.length > MAX_REQUEST_LENGTH) throw new StudioError("Please shorten your request.");
+  return request;
+}
+
+/** A change you asked for, or nothing when the writer should simply write it. */
+function optionalRequest(form: FormData): string {
+  const request = text(form, "request");
   if (request.length > MAX_REQUEST_LENGTH) throw new StudioError("Please shorten your request.");
   return request;
 }
@@ -393,7 +401,7 @@ export async function approveImageAction(_: ActionState, form: FormData) {
 
 export async function reopenStepAction(_: ActionState, form: FormData) {
   return perform(async () => {
-    const step = [...POST_STEPS, ...CAROUSEL_STEPS].find((id) => id === text(form, "step"));
+    const step = [...POST_STEPS, ...CAROUSEL_STEPS, ...REEL_STEPS].find((id) => id === text(form, "step"));
     if (!step) throw new StudioError("Unknown step.");
     await pipeline.reopenStep(await getDb(), text(form, "itemId"), step);
   });
@@ -506,6 +514,96 @@ export async function chooseCoverTitleAction(_: ActionState, form: FormData) {
   return perform(async () => {
     // A written title wins over a ticked one.
     await carousel.chooseCoverTitle(await getDb(), text(form, "itemId"), text(form, "own") || text(form, "title"));
+  });
+}
+
+/** The Reels steps: new or existing video, the hook, the script, the caption and the cover. */
+export async function chooseBranchAction(_: ActionState, form: FormData) {
+  return perform(async () => {
+    await reels.chooseBranch(await studio.defaultDeps(), text(form, "itemId"), text(form, "branch"));
+  });
+}
+
+export async function reelHooksAction(_: ActionState, form: FormData) {
+  return perform(async () => {
+    await reels.writeHooks(await studio.defaultDeps(), text(form, "itemId"));
+  });
+}
+
+export async function chooseHookAction(_: ActionState, form: FormData) {
+  return perform(async () => {
+    // A written hook wins over a ticked one.
+    await reels.chooseHook(await getDb(), text(form, "itemId"), text(form, "own") || text(form, "hook"));
+  });
+}
+
+export async function writeScriptAction(_: ActionState, form: FormData) {
+  return perform(async () => {
+    await reels.writeScript(await studio.defaultDeps(), text(form, "itemId"), requestFrom(form));
+  });
+}
+
+export async function saveScriptAction(_: ActionState, form: FormData) {
+  return perform(async () => {
+    const says = form.getAll("say").map(String);
+    const shows = form.getAll("show").map(String);
+    await reels.saveScript(await getDb(), text(form, "itemId"), draftVersionFrom(form), says.map((say, index) => ({ say, show: shows[index] ?? "" })));
+  });
+}
+
+export async function undoScriptAction(_: ActionState, form: FormData) {
+  return perform(async () => {
+    await reels.undoScript(await getDb(), text(form, "itemId"), draftVersionFrom(form));
+  });
+}
+
+export async function approveScriptAction(_: ActionState, form: FormData) {
+  return perform(async () => {
+    await reels.approveScript(await getDb(), text(form, "itemId"), draftVersionFrom(form));
+  });
+}
+
+export async function writeReelCaptionAction(_: ActionState, form: FormData) {
+  return perform(async () => {
+    await reels.writeCaption(await studio.defaultDeps(), text(form, "itemId"), optionalRequest(form));
+  });
+}
+
+export async function saveReelCaptionAction(_: ActionState, form: FormData) {
+  return perform(async () => {
+    await reels.saveCaption(await getDb(), text(form, "itemId"), text(form, "caption"));
+  });
+}
+
+export async function approveReelCaptionAction(_: ActionState, form: FormData) {
+  return perform(async () => {
+    await reels.approveCaption(await getDb(), text(form, "itemId"));
+  });
+}
+
+export async function saveReelHashtagsAction(_: ActionState, form: FormData) {
+  return perform(async () => {
+    await reels.saveHashtags(await getDb(), text(form, "itemId"), text(form, "hashtags"));
+  });
+}
+
+export async function reelTitlesAction(_: ActionState, form: FormData) {
+  return perform(async () => {
+    await reels.proposeCoverTitles(await studio.defaultDeps(), text(form, "itemId"), optionalRequest(form));
+  });
+}
+
+export async function chooseReelTitleAction(_: ActionState, form: FormData) {
+  return perform(async () => {
+    await reels.chooseCoverTitle(await getDb(), text(form, "itemId"), text(form, "own") || text(form, "title"));
+  });
+}
+
+export async function makeReelCoverAction(_: ActionState, form: FormData) {
+  return perform(async () => {
+    const file = form.get("photo");
+    const photo = file instanceof File && file.size > 0 ? await savePhoto(file) : undefined;
+    await reels.makeCover(await getDb(), text(form, "itemId"), text(form, "templateId") || null, photo);
   });
 }
 

@@ -20,6 +20,7 @@ import {
 } from "@/app/actions";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { CarouselItem } from "@/components/carousel-item";
+import { ReelItem } from "@/components/reel-item";
 import { DraftEditor } from "@/components/draft-editor";
 import { Markdown } from "@/components/markdown";
 import { ImageFrame, PostImageEditor } from "@/components/post-image-editor";
@@ -52,6 +53,11 @@ export default async function ItemPage({ params }: { params: Promise<{ lang: str
   if (channel === "carousel") {
     const library = await listTemplates(db, { type: "carousel", approvedOnly: true });
     return <CarouselItem item={item} lang={lang} t={t} library={library} profile={profile} ideaId={piece?.ideaId ?? null} />;
+  }
+
+  if (channel === "reels") {
+    const library = await listTemplates(db, { type: "reels_cover", approvedOnly: true });
+    return <ReelItem item={item} lang={lang} t={t} library={library} profile={profile} ideaId={piece?.ideaId ?? null} />;
   }
 
   const x = t.tabs;
@@ -347,7 +353,7 @@ export default async function ItemPage({ params }: { params: Promise<{ lang: str
       )}
 
       <ol className="mt-6 space-y-3">
-        {stepsFor(channel as Exclude<typeof channel, "carousel">).map((id) => {
+        {stepsFor(channel as Exclude<typeof channel, "carousel" | "reels">).map((id) => {
           const index = POST_STEPS.indexOf(id);
           // Writing the post has no form of its own once there is a text: reviewing it is the next step.
           if (id === "draft" && index < at) return null;

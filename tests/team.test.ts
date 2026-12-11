@@ -59,6 +59,9 @@ function makeWriter(): { [K in keyof WritingModel]: ReturnType<typeof vi.fn> } {
     writeCarouselSlides: vi.fn(),
     writeCarouselCaption: vi.fn(),
     writeCoverTitles: vi.fn(),
+    writeReelScript: vi.fn(),
+    writeReelCaption: vi.fn(),
+    writeReelCoverTitles: vi.fn(),
     ...passingTeam(),
   };
 }

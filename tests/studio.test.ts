@@ -77,6 +77,9 @@ beforeEach(async () => {
     writeCarouselSlides: vi.fn(),
     writeCarouselCaption: vi.fn(),
     writeCoverTitles: vi.fn(),
+    writeReelScript: vi.fn(),
+    writeReelCaption: vi.fn(),
+    writeReelCoverTitles: vi.fn(),
     ...passingTeam(),
   };
   search = vi.fn(async () => [RESULT]);

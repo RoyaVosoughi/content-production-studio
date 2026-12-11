@@ -154,6 +154,34 @@ export type CarouselData = {
 export type ScriptPart = { say: string; show: string };
 
 /**
+ * A Studio Reel's answers beyond the shared ones. Each step is done once its field is set:
+ * see reelStep in lib/pipeline-steps.ts.
+ */
+export type ReelData = {
+  /** new: you will film it from a script. existing: a video you already have, edited on its post. */
+  branch: "new" | "existing" | null;
+  /** The three openings the writer proposed, and the one chosen (or written by you). */
+  hooks: HookOption[];
+  hook: string | null;
+  script: ScriptPart[] | null;
+  /** The script before the last change, so it can be undone. */
+  previousScript: ScriptPart[] | null;
+  scriptApproved: boolean;
+  caption: string | null;
+  captionApproved: boolean;
+  /** Without the # sign. Done once you have seen them and the count was checked. */
+  hashtags: string[];
+  hashtagsDone: boolean;
+  coverTitles: string[];
+  coverTitle: string | null;
+  /** The cover picture: the title on a tall page in a library look, with an optional photo. */
+  cover: PostImage | null;
+  /** The library template the cover took its look from, for showing. */
+  styleName: string;
+  coverDone: boolean;
+};
+
+/**
  * How the studio edits one video, chosen for what that clip needs. Everything points at phrases of
  * the transcript by number, so the plan stays readable and never depends on exact timings.
  */
@@ -345,6 +373,8 @@ export const studioItems = pgTable(
     previousMeta: jsonb("previous_meta").$type<ArticleMeta>(),
     /** Carousel only: the slides, caption, hashtags and cover. */
     carousel: jsonb("carousel").$type<CarouselData>(),
+    /** Reels only: the hook, script, caption, hashtags and cover. */
+    reel: jsonb("reel").$type<ReelData>(),
     /** Goes up with every change to the draft, so an old tab can't overwrite a newer text. */
     version: integer("version").notNull().default(0),
     approved: boolean("approved").notNull().default(false),
@@ -858,6 +888,7 @@ CREATE TABLE IF NOT EXISTS studio_items (
 ALTER TABLE studio_items ADD COLUMN IF NOT EXISTS meta jsonb;
 ALTER TABLE studio_items ADD COLUMN IF NOT EXISTS previous_meta jsonb;
 ALTER TABLE studio_items ADD COLUMN IF NOT EXISTS carousel jsonb;
+ALTER TABLE studio_items ADD COLUMN IF NOT EXISTS reel jsonb;
 CREATE TABLE IF NOT EXISTS templates (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   name text NOT NULL,

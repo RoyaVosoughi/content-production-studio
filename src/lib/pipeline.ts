@@ -1,6 +1,7 @@
 import { and, desc, eq, sql } from "drizzle-orm";
 import { agentForPlatform } from "./agents/roster";
 import { carouselContent, reopenCarousel, writeSlides } from "./carousel";
+import { reelContent, reelOf, reopenReel } from "./reels";
 import { describeEdit, recordOwnerFeedback } from "./agents/team";
 import type { Db } from "./db/client";
 import { ideas, newsItems, pieces, templates, pieceVersions, scenarios, scenarioVersions, studioItems } from "./db/schema";
@@ -9,7 +10,7 @@ import { StudioError } from "./errors";
 import type { Language } from "./language";
 import { listNews } from "./news";
 import type { NewsChannel } from "./news-channels";
-import { carouselStep, currentStep, isGoal, NO_IMAGE, platformOf, POST_STEPS, type BuiltTab, type CarouselStep, type PostStep } from "./pipeline-steps";
+import { carouselStep, currentStep, isGoal, NO_IMAGE, platformOf, POST_STEPS, reelStep, type BuiltTab, type CarouselStep, type PostStep, type ReelStep } from "./pipeline-steps";
 import { BODY_LIMITS, contentProblem, PLATFORM_NAMES, slugify } from "./platforms";
 import { cleanImage, imageProblem, isImageKind, suggestImage, TELEGRAM_CAPTION_LIMIT, type PostImage } from "./post-image";
 import { requireProfile } from "./profile";
@@ -126,7 +127,8 @@ export async function answerAngle(deps: StudioDeps, id: string, angle: string) {
   const item = await openItem(deps.db, id);
   if (item.goal === null || item.article === null) throw new StudioError("Finish the steps before this one first.");
   await set(deps.db, id, { angle: angle.trim().slice(0, MAX_TOPIC), approved: false });
-  await writeDraft(deps, id);
+  // A reel's hooks come after you choose between a new video and one you have.
+  if (item.channel !== "reels") await writeDraft(deps, id);
 }
 
 const platformFor = (item: StudioItem) => platformOf(item.channel as BuiltTab);
@@ -369,8 +371,9 @@ export async function approveImage(db: Db, id: string) {
 }
 
 /** Opens an earlier step again. Whatever was built on its answer is done again too. */
-export async function reopenStep(db: Db, id: string, step: PostStep | CarouselStep) {
+export async function reopenStep(db: Db, id: string, step: PostStep | CarouselStep | ReelStep) {
   const item = await openItem(db, id);
+  if (item.channel === "reels") return reopenReel(db, id, step as ReelStep);
   if (item.channel === "carousel") return reopenCarousel(db, id, step as CarouselStep);
   if (!(POST_STEPS as readonly string[]).includes(step)) throw new StudioError("That step can't be opened again.");
   step = step as PostStep;
@@ -393,12 +396,16 @@ export async function sendToPublish(db: Db, id: string): Promise<{ ideaId: strin
     return { ideaId: piece.ideaId };
   }
   const carousel = item.channel === "carousel";
-  if ((carousel ? carouselStep(item) : currentStep(item)) !== "publish") throw new StudioError("Finish the steps before this one first.");
+  const reel = item.channel === "reels";
+  const step = reel ? reelStep(item) : carousel ? carouselStep(item) : currentStep(item);
+  if (step !== "publish") throw new StudioError("Finish the steps before this one first.");
   const platform = platformFor(item);
-  const content = carousel
-    ? carouselContent(item)
-    : { ...itemContent(item), ...(item.template !== NO_IMAGE && item.image ? { image: item.image } : {}) };
-  const problem = carousel || platform === "story" ? contentProblem(platform, content) : null;
+  const content = reel
+    ? reelContent(item)
+    : carousel
+      ? carouselContent(item)
+      : { ...itemContent(item), ...(item.template !== NO_IMAGE && item.image ? { image: item.image } : {}) };
+  const problem = carousel || reel || platform === "story" ? contentProblem(platform, content) : null;
   if (problem) throw new StudioError(problem);
   if (content.body.length > BODY_LIMITS[platform]) throw new StudioError(`This is too long for ${PLATFORM_NAMES[platform]}.`);
   const title = content.title || content.slides?.[0]?.title || item.topic.slice(0, 100);
@@ -406,13 +413,15 @@ export async function sendToPublish(db: Db, id: string): Promise<{ ideaId: strin
   // The post page is built around an idea and its scenario, so the approved text gives both.
   const scenario = {
     title,
-    hook: "",
-    // An article is outlined by its summary, a short post by its paragraphs.
+    hook: reelOf(item).hook ?? "",
+    // An article is outlined by its summary, a reel by what it says, a short post by its paragraphs.
     mainPoints: (content.slides
       ? content.slides.slice(1).map((slide) => slide.title)
-      : content.excerpt
-        ? [content.excerpt]
-        : content.body.split(/\n\s*\n/)
+      : content.script
+        ? content.script.map((part) => part.say)
+        : content.excerpt
+          ? [content.excerpt]
+          : content.body.split(/\n\s*\n/)
     ).map((part) => part.trim()).filter(Boolean),
     angle: item.angle ?? "",
     example: "",
