@@ -539,7 +539,8 @@ export async function chooseHookAction(_: ActionState, form: FormData) {
 
 export async function writeScriptAction(_: ActionState, form: FormData) {
   return perform(async () => {
-    await reels.writeScript(await studio.defaultDeps(), text(form, "itemId"), requestFrom(form));
+    // The first write has no request; a change you ask for later does.
+    await reels.writeScript(await studio.defaultDeps(), text(form, "itemId"), optionalRequest(form));
   });
 }
 
