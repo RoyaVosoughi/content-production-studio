@@ -119,7 +119,35 @@ export const scenarioVersions = pgTable(
 
 /** Social posts use only body. Website articles also use the other fields. */
 /** One Instagram slide. The first is the cover and the last is the call to action. */
-export type Slide = { title: string; text: string };
+export type Slide = {
+  title: string;
+  text: string;
+  /** A photo behind this slide, by its file name in the media folder. */
+  photo?: string;
+};
+
+/**
+ * A Studio carousel's answers beyond the shared ones. Each step is done once its field is set:
+ * see carouselStep in lib/pipeline-steps.ts.
+ */
+export type CarouselData = {
+  slides: Slide[] | null;
+  /** The slides' texts, before the last change, so it can be undone. */
+  previousSlides: Slide[] | null;
+  slidesApproved: boolean;
+  /** The library template whose look every slide takes, or null for the brand's own look. */
+  look: TemplateLook | null;
+  styleName: string;
+  imagesDone: boolean;
+  previewApproved: boolean;
+  format: "slides" | "video" | null;
+  caption: string | null;
+  captionApproved: boolean;
+  /** Without the # sign; null until you have seen them. */
+  hashtags: string[] | null;
+  coverTitles: string[];
+  coverDone: boolean;
+};
 
 /** One part of a video script: what the speaker says, and what the camera shows meanwhile. */
 export type ScriptPart = { say: string; show: string };
@@ -179,6 +207,8 @@ export type PieceContent = {
   slug?: string;
   tags?: string[];
   slides?: Slide[];
+  /** A library look for every slide of an Instagram carousel. */
+  look?: TemplateLook;
   /** A photo uploaded for the Instagram cover, by its file name in the media folder. */
   photo?: string;
   /** LinkedIn and website only: the brand image that goes out with the post. */
@@ -312,6 +342,8 @@ export const studioItems = pgTable(
     /** Blog only: the title, summary, tags and web address that go with the text, and with the earlier text. */
     meta: jsonb("meta").$type<ArticleMeta>(),
     previousMeta: jsonb("previous_meta").$type<ArticleMeta>(),
+    /** Carousel only: the slides, caption, hashtags and cover. */
+    carousel: jsonb("carousel").$type<CarouselData>(),
     /** Goes up with every change to the draft, so an old tab can't overwrite a newer text. */
     version: integer("version").notNull().default(0),
     approved: boolean("approved").notNull().default(false),
@@ -824,6 +856,7 @@ CREATE TABLE IF NOT EXISTS studio_items (
 );
 ALTER TABLE studio_items ADD COLUMN IF NOT EXISTS meta jsonb;
 ALTER TABLE studio_items ADD COLUMN IF NOT EXISTS previous_meta jsonb;
+ALTER TABLE studio_items ADD COLUMN IF NOT EXISTS carousel jsonb;
 CREATE TABLE IF NOT EXISTS templates (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   name text NOT NULL,

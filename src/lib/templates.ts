@@ -5,7 +5,7 @@ import type { ImageSize } from "./post-image";
 // the live preview and the finished picture, and always stays in your brand's colours.
 // Kept free of server code so the editor can use it.
 
-export const TEMPLATE_TYPES = ["reels_cover", "animation_cover", "carousel", "blog_cover", "story"] as const;
+export const TEMPLATE_TYPES = ["reels_cover", "animation_cover", "carousel", "blog_cover", "story", "post_image"] as const;
 export type TemplateType = (typeof TEMPLATE_TYPES)[number];
 export const isTemplateType = (value: unknown): value is TemplateType => TEMPLATE_TYPES.includes(value as TemplateType);
 
@@ -16,6 +16,7 @@ export const TEMPLATE_SIZE: Record<TemplateType, ImageSize> = {
   carousel: "portrait",
   blog_cover: "wide",
   story: "tall",
+  post_image: "square",
 };
 
 /** What each type is for, in words the AI designs from. */
@@ -25,10 +26,11 @@ export const TEMPLATE_USES: Record<TemplateType, string> = {
   carousel: "the first slide and style of an Instagram carousel, 4:5",
   blog_cover: "the cover of a blog article, wide, also seen small in search results",
   story: "an Instagram Story, tall 9:16, with the title large and readable",
+  post_image: "the square picture that goes out with a LinkedIn or Telegram post",
 };
 
 /** The tabs that take a template from the library, and the type they take. The others join as their steps are built. */
-export const TEMPLATE_FOR_TAB = { blog: "blog_cover" } as const satisfies Record<string, TemplateType>;
+export const TEMPLATE_FOR_TAB = { blog: "blog_cover", linkedin: "post_image", telegram: "post_image" } as const satisfies Record<string, TemplateType>;
 
 export const LOOK_OPTIONS = {
   background: ["cobalt", "deep", "canvas", "amber"],

@@ -29,6 +29,7 @@ beforeEach(async () => {
     db: await studioDb(),
     writer: {
       designTemplate,
+      writeStudioPost: vi.fn(async () => ({ body: "A post." })),
       writeStudioArticle: vi.fn(async () => ({ title: "Title", excerpt: "Summary", tags: [], body: "Text." })),
     } as unknown as WritingModel,
     searcher: { search: vi.fn() },
@@ -126,5 +127,17 @@ describe("using a template on a blog cover", () => {
     const story = await createTemplate(deps, "en", { name: "S", type: "story", samples: [] });
     await approveTemplate(deps.db, story);
     await expect(useLibraryTemplate(deps.db, id, story)).rejects.toThrow("right kind");
+  });
+});
+
+describe("using a template on a LinkedIn post image", () => {
+  it("takes the square picture type and keeps the heading", async () => {
+    const id = await startFromInput(deps.db, "en", "linkedin", "Ordering");
+    await chooseGoal(deps, id, "trust");
+    await answerAngle(deps, id, "");
+    await approveDraft(deps.db, id, 1);
+    const made = await createTemplate(deps, "en", { name: "Post", type: "post_image", samples: [] });
+    await approveTemplate(deps.db, made);
+    await expect(useLibraryTemplate(deps.db, id, made)).rejects.toThrow("Make the image first");
   });
 });
