@@ -5,6 +5,7 @@ import type { PieceContent, SampleMeasures, ScenarioContent, ScriptPart } from "
 import type { Language } from "../language";
 import type { Goal } from "../pipeline-steps";
 import type { ImageKind } from "../post-image";
+import { LOOK_OPTIONS, type TemplateType } from "../templates";
 import { PLATFORMS, type Platform, type VideoPlatform } from "../platforms";
 import type { AnimationStyle } from "../video/animation";
 
@@ -75,6 +76,16 @@ export const ImageWordsSchema = z.object({
   heading: z.string().describe("The image's main line, at most 90 characters. For a quote image, the quote itself"),
   text: z.string().describe("cover: one short line under the heading. quote and points: empty"),
   items: z.array(z.string()).describe("points: 2 to 4 short points of at most 60 characters. Otherwise empty"),
+});
+
+/** A template's look, chosen from the options the drawing knows. */
+export const TemplateLookSchema = z.object({
+  background: z.enum(LOOK_OPTIONS.background).describe("The page colour, from the brand's palette: cobalt is the main colour, deep the dark one, canvas the light one, amber the highlight"),
+  accent: z.enum(LOOK_OPTIONS.accent).describe("The colour of the frame detail. Must differ from the background"),
+  align: z.enum(LOOK_OPTIONS.align),
+  position: z.enum(LOOK_OPTIONS.position).describe("Where the title sits on the page"),
+  frame: z.enum(LOOK_OPTIONS.frame).describe("bar: a short bar above the title. border: a line inside the edge. corner: a coloured corner. none: plain"),
+  scale: z.enum(LOOK_OPTIONS.scale).describe("How large the title is"),
 });
 
 export const InstagramPieceSchema = z.object({
@@ -412,6 +423,11 @@ export interface WritingModel {
     context: WritingContext,
     input: { platform: "linkedin" | "telegram" | "website"; post: string; kind: ImageKind; previous: unknown; request: string },
   ): Promise<z.infer<typeof ImageWordsSchema>>;
+  /** A new template's look from its name and type, or a change to it the author asked for. */
+  designTemplate(
+    context: WritingContext,
+    input: { name: string; type: TemplateType; samples: number; previous: unknown; request: string },
+  ): Promise<z.infer<typeof TemplateLookSchema>>;
   /** The manager checks a channel's final draft. Ideas and scenarios are checked by you. */
   reviewPiece(
     context: WritingContext,

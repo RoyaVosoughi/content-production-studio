@@ -2,7 +2,7 @@ import { and, desc, eq, sql } from "drizzle-orm";
 import { agentForPlatform } from "./agents/roster";
 import { describeEdit, recordOwnerFeedback } from "./agents/team";
 import type { Db } from "./db/client";
-import { ideas, newsItems, pieces, pieceVersions, scenarios, scenarioVersions, studioItems } from "./db/schema";
+import { ideas, newsItems, pieces, templates, pieceVersions, scenarios, scenarioVersions, studioItems } from "./db/schema";
 import type { ArticleMeta, PieceContent } from "./db/schema";
 import { StudioError } from "./errors";
 import type { Language } from "./language";
@@ -13,6 +13,7 @@ import { BODY_LIMITS, contentProblem, PLATFORM_NAMES, slugify } from "./platform
 import { cleanImage, imageProblem, isImageKind, suggestImage, TELEGRAM_CAPTION_LIMIT, type PostImage } from "./post-image";
 import { requireProfile } from "./profile";
 import { hasPlaceholder } from "./scenario";
+import { TEMPLATE_FOR_TAB, TEMPLATE_SIZE } from "./templates";
 import { splitLinks, writingContext, type StudioDeps } from "./studio";
 
 export type StudioItem = typeof studioItems.$inferSelect;
@@ -330,6 +331,21 @@ export async function saveItemImage(db: Db, id: string, value: unknown) {
   const problem = imageProblem(image);
   if (problem) throw new StudioError(problem);
   await set(db, id, { image, template: image.kind, imageApproved: false });
+}
+
+/**
+ * Step 7, a template from the library: the picture takes its look and its shape. The words stay, and
+ * the look is copied onto the picture, so changing or deleting the template later changes nothing here.
+ */
+export async function useLibraryTemplate(db: Db, id: string, templateId: string) {
+  const item = await approvedItem(db, id);
+  const type = TEMPLATE_FOR_TAB[item.channel as keyof typeof TEMPLATE_FOR_TAB];
+  if (!type) throw new StudioError("This tab doesn't take templates from the library yet.");
+  if (!item.image) throw new StudioError("Make the image first.");
+  const [template] = await db.select().from(templates).where(eq(templates.id, templateId));
+  if (!template || !template.approved || template.type !== type) throw new StudioError("Choose an approved template of the right kind.");
+  const image = cleanImage({ ...item.image, kind: "cover", size: TEMPLATE_SIZE[type], look: template.look });
+  await set(db, id, { image, template: "cover", imageApproved: false });
 }
 
 export async function approveImage(db: Db, id: string) {

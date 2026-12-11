@@ -14,6 +14,7 @@ import {
   saveItemImageAction,
   sendItemAction,
   sourceTextAction,
+  useTemplateAction,
   undoDraftAction,
   writeDraftAction,
 } from "@/app/actions";
@@ -28,6 +29,8 @@ import { itemContent } from "@/lib/pipeline";
 import { currentStep, GOALS, isBuiltTab, NO_IMAGE, platformOf, POST_STEPS, stepsFor, type PostStep } from "@/lib/pipeline-steps";
 import { IMAGE_KINDS, suggestImage } from "@/lib/post-image";
 import { slideBrand } from "@/lib/slides";
+import { listTemplates } from "@/lib/template-library";
+import { TEMPLATE_FOR_TAB } from "@/lib/templates";
 import { readyPage } from "@/lib/view";
 
 export const dynamic = "force-dynamic";
@@ -46,6 +49,8 @@ export default async function ItemPage({ params }: { params: Promise<{ lang: str
   const [piece] = item.pieceId ? await db.select({ ideaId: pieces.ideaId }).from(pieces).where(eq(pieces.id, item.pieceId)) : [];
 
   const x = t.tabs;
+  const libraryType = TEMPLATE_FOR_TAB[channel as keyof typeof TEMPLATE_FOR_TAB];
+  const library = libraryType ? await listTemplates(db, { type: libraryType, approvedOnly: true }) : [];
   const step = currentStep(item);
   const at = step === "done" ? POST_STEPS.length : POST_STEPS.indexOf(step);
   const platform = platformOf(channel);
@@ -234,6 +239,31 @@ export default async function ItemPage({ params }: { params: Promise<{ lang: str
               saveAction={saveItemImageAction}
               removeAction={removeItemImageAction}
             />
+            {libraryType && (
+              <div className="mt-3">
+                <p className="label">{t.templates.use}</p>
+                {library.length === 0 ? (
+                  <p className="mt-1 text-ink-soft">
+                    {t.templates.useNone}{" "}
+                    <Link href={`/${lang}/templates`} className="underline underline-offset-2 hover:text-cobalt">
+                      {t.templates.useOpen}
+                    </Link>
+                  </p>
+                ) : (
+                  <ActionForm action={useTemplateAction} className="mt-1 flex flex-wrap items-center gap-2">
+                    {hidden}
+                    <select name="templateId" className="field w-auto" aria-label={t.templates.use}>
+                      {library.map((template) => (
+                        <option key={template.id} value={template.id}>
+                          {template.name}
+                        </option>
+                      ))}
+                    </select>
+                    <SubmitButton pendingLabel={x.working}>{t.templates.useButton}</SubmitButton>
+                  </ActionForm>
+                )}
+              </div>
+            )}
             <ActionForm action={reviseImageAction} resetOnSuccess className="mt-3">
               {hidden}
               <label className="label block" htmlFor="request">

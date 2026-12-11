@@ -13,6 +13,7 @@ import type { EditPlan } from "@/lib/db/schema";
 import { savePhoto } from "@/lib/media";
 import * as news from "@/lib/news";
 import * as pipeline from "@/lib/pipeline";
+import * as library from "@/lib/template-library";
 import { isBuiltTab, POST_STEPS, type BuiltTab } from "@/lib/pipeline-steps";
 import { StudioError } from "@/lib/errors";
 import { STRINGS } from "@/lib/i18n";
@@ -307,6 +308,53 @@ export async function chooseTemplateAction(_: ActionState, form: FormData) {
     const file = form.get("photo");
     const photo = file instanceof File && file.size > 0 ? await savePhoto(file) : undefined;
     await pipeline.chooseTemplate(await studio.defaultDeps(), text(form, "itemId"), text(form, "template"), photo);
+  });
+}
+
+export async function useTemplateAction(_: ActionState, form: FormData) {
+  return perform(async () => {
+    await pipeline.useLibraryTemplate(await getDb(), text(form, "itemId"), text(form, "templateId"));
+  });
+}
+
+/** The template library: a new template from a name, a type and a few samples. */
+export async function createTemplateAction(_: ActionState, form: FormData) {
+  return perform(async () => {
+    const files = form.getAll("samples").filter((file): file is File => file instanceof File && file.size > 0);
+    if (files.length > 6) throw new StudioError("Use at most 6 samples.");
+    const samples: string[] = [];
+    for (const file of files) samples.push(await savePhoto(file));
+    await library.createTemplate(await studio.defaultDeps(), languageFrom(form), { name: text(form, "name"), type: text(form, "type"), samples });
+  });
+}
+
+export async function reviseTemplateAction(_: ActionState, form: FormData) {
+  return perform(async () => {
+    await library.reviseTemplate(await studio.defaultDeps(), languageFrom(form), text(form, "templateId"), requestFrom(form));
+  });
+}
+
+export async function saveTemplateAction(_: ActionState, form: FormData) {
+  return perform(async () => {
+    let look: unknown;
+    try {
+      look = JSON.parse(text(form, "look"));
+    } catch {
+      throw new StudioError("The template couldn't be read. Reload and try again.");
+    }
+    await library.saveTemplateLook(await getDb(), text(form, "templateId"), look);
+  });
+}
+
+export async function approveTemplateAction(_: ActionState, form: FormData) {
+  return perform(async () => {
+    await library.approveTemplate(await getDb(), text(form, "templateId"));
+  });
+}
+
+export async function deleteTemplateAction(_: ActionState, form: FormData) {
+  return perform(async () => {
+    await library.deleteTemplate(await getDb(), text(form, "templateId"));
   });
 }
 

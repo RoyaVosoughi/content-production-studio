@@ -55,6 +55,7 @@ function makeWriter(): { [K in keyof WritingModel]: ReturnType<typeof vi.fn> } {
     writeStudioArticle: vi.fn(),
     writeStudioPost: vi.fn(),
     writeImageWords: vi.fn(),
+    designTemplate: vi.fn(),
     ...passingTeam(),
   };
 }

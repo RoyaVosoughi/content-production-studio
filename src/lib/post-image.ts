@@ -2,6 +2,7 @@ import { brandFonts, brandPalette } from "./brand-style";
 import type { PieceContent } from "./db/schema";
 import { languageInfo, type Language } from "./language";
 import type { SlideBrand } from "./slides";
+import { cleanLook, type TemplateLook } from "./templates";
 
 // One picture that goes out with a LinkedIn post or a website article, drawn in the brand's colours and
 // fonts. The same page is the live preview in the editor and the JPEG that is posted, so what you
@@ -14,6 +15,10 @@ export const IMAGE_SIZES = {
   square: { width: 1200, height: 1200 },
   portrait: { width: 1080, height: 1350 },
   wide: { width: 1200, height: 630 },
+  /** Stories and reels covers. */
+  tall: { width: 1080, height: 1920 },
+  /** Covers of animations. */
+  landscape: { width: 1920, height: 1080 },
 } as const;
 export type ImageSize = keyof typeof IMAGE_SIZES;
 
@@ -30,6 +35,8 @@ export type PostImage = {
   items: string[];
   /** A photo behind the cover, by its file name in the media folder. */
   photo?: string;
+  /** A look from the template library. Only a cover takes one. */
+  look?: TemplateLook;
 };
 
 /** Telegram's limit for the text under a photo. */
@@ -64,6 +71,7 @@ export function cleanImage(value: unknown): PostImage | null {
     items: kind === "points" ? items : [],
   };
   if (kind === "cover" && typeof raw.photo === "string" && /^[\w.-]+$/.test(raw.photo)) image.photo = raw.photo;
+  if (kind === "cover" && raw.look) image.look = cleanLook(raw.look);
   return image;
 }
 
@@ -148,7 +156,7 @@ export function imageHtml(
   const { width, height } = IMAGE_SIZES[image.size];
   const wide = image.size === "wide";
   // Type is set for the square image and scaled down for the short wide one.
-  const u = wide ? 0.62 : image.size === "portrait" ? 0.95 : 1;
+  const u = wide ? 0.62 : image.size === "portrait" ? 0.95 : image.size === "landscape" ? 1.5 : 1;
   const px = (size: number) => `${Math.round(size * u)}px`;
   const pad = wide ? 72 : 96;
   const fonts = brandFonts(language, brand.headingStyle);
@@ -178,7 +186,8 @@ export function imageHtml(
           .join("")}</ol>
       </div>`;
   } else {
-    const size = fit(image.heading.length, [[30, 104], [60, 88], [100, 72], [160, 60]]);
+    const scale = image.look ? { small: 0.8, medium: 1, large: 1.2 }[image.look.scale] : 1;
+    const size = fit(image.heading.length, [[30, 104], [60, 88], [100, 72], [160, 60]]) * scale;
     body = `
       ${photo ? `<img class="photo" src="${escape(photo)}" alt="">` : ""}
       <div class="cover-inner">
@@ -186,6 +195,32 @@ export function imageHtml(
         <h1 style="font-size:${px(size)}">${heading}</h1>
         ${text ? `<p class="sub">${text}</p>` : ""}
       </div>`;
+  }
+
+  // A cover with a look from the library: its colours, where the text sits and how it is framed.
+  let looks = "";
+  if (image.kind === "cover" && image.look) {
+    const look = image.look;
+    const light = look.background === "canvas" || look.background === "amber";
+    // A photo always darkens, so its text stays light whatever the background colour is.
+    const onLight = light && !photo;
+    const text = onLight ? C.ink : "#fff";
+    const soft = onLight ? (look.background === "amber" ? C.deep : C.inkSoft) : C.periwinkle;
+    const accent = C[look.accent];
+    const place = { top: "12%", middle: "50%", bottom: "88%" }[look.position];
+    const lift = { top: "0", middle: "-55%", bottom: "-100%" }[look.position];
+    const center = look.align === "center";
+    looks = `
+  body.cover { background: ${C[look.background]}; color: ${text}; }
+  body.cover footer { color: ${soft}; }
+  footer::before { background: ${accent}; }
+  .cover-inner { top: ${place}; transform: translateY(${lift}); text-align: ${center ? "center" : "start"}; }
+  body.has-photo .cover-inner { top: ${place}; bottom: auto; transform: translateY(${lift}); }
+  .bar { background: ${accent}; ${center ? "margin-inline: auto;" : ""} ${look.frame === "bar" ? "" : "display: none;"} }
+  .sub { color: ${soft}; }
+  ${center ? "footer { justify-content: center; }" : ""}
+  ${look.frame === "border" ? `body.cover::before { content: ""; position: absolute; inset: ${px(36)}; border: ${px(8)} solid ${accent}; border-radius: ${px(12)}; z-index: 1; pointer-events: none; }` : ""}
+  ${look.frame === "corner" ? `body.cover::before { content: ""; position: absolute; top: 0; inset-inline-start: 0; width: ${px(260)}; height: ${px(260)}; background: ${accent}; border-end-end-radius: 100%; z-index: 1; }` : ""}`;
   }
 
   return `<!doctype html>
@@ -227,7 +262,7 @@ export function imageHtml(
   ol { list-style: none; margin-top: ${px(wide ? 36 : 56)}; display: grid; gap: ${px(wide ? 20 : 30)}; line-height: ${arabic ? 1.65 : 1.35}; }
   li { display: flex; gap: ${px(28)}; align-items: baseline; }
   .n { flex: none; display: inline-grid; place-items: center; width: 1.6em; height: 1.6em; border-radius: 999px;
-    background: ${C.amber}; color: ${C.deep}; font-weight: 800; font-size: 0.8em; line-height: 1; transform: translateY(0.12em); }
+    background: ${C.amber}; color: ${C.deep}; font-weight: 800; font-size: 0.8em; line-height: 1; transform: translateY(0.12em); }${looks}
 </style>
 </head>
 <body class="${image.kind}${photo ? " has-photo" : ""}">${body}

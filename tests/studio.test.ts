@@ -73,6 +73,7 @@ beforeEach(async () => {
     writeStudioArticle: vi.fn(),
     writeStudioPost: vi.fn(),
     writeImageWords: vi.fn(),
+    designTemplate: vi.fn(),
     ...passingTeam(),
   };
   search = vi.fn(async () => [RESULT]);

@@ -8,12 +8,14 @@ import { loadEditPrompts, selectEditPrompts, type EditPrompt } from "../agents/e
 import { defaultSkill } from "../agents/skills";
 import { HOOK_KIND_RULES, HOOK_KINDS, hookPlaceRule } from "../hooks";
 import type { Goal } from "../pipeline-steps";
+import { TEMPLATE_USES } from "../templates";
 import {
   ArticlePieceSchema,
   IdeaBatchSchema,
   IdeaDraftSchema,
   IdeaTextBatchSchema, NewsBatchSchema,
   ImageWordsSchema,
+  TemplateLookSchema,
   EditProposalSchema,
   MomentsSchema,
   AnimationPlanSchema,
@@ -734,6 +736,17 @@ ${studioBrief(goal, angle, topic, source, source?.url ?? "")}`,
       );
     },
 
+    designTemplate(context, { name, type, samples, previous, request }) {
+      return run(
+        "manager",
+        context,
+        `Design a template for {OWNER}'s brand, named "${name}", for this use: ${TEMPLATE_USES[type]}. It is a title card: a coloured page with the title on it. You choose its colours from the brand's palette, where the title sits, and how the page is framed. Make it feel like the brand and easy to read at a glance. ${
+          samples ? `{OWNER} gave ${samples} sample picture(s) to show the style they like. You can't see them, so go by the name and use.` : "No samples were given, so go by the name and use."
+        }${request ? `\n<current_look>${JSON.stringify(previous)}</current_look>\n{OWNER} asked for this change:\n<request>${request}</request>` : ""}`,
+        TemplateLookSchema,
+      );
+    },
+
     reviewPiece(context, { platform, content, scenario, sources }) {
       return run(
         "manager",
@@ -830,5 +843,6 @@ export const studioWriter: WritingModel = {
   writeStudioPost: (...args) => activeWriter().writeStudioPost(...args),
   writeStudioArticle: (...args) => activeWriter().writeStudioArticle(...args),
   writeImageWords: (...args) => activeWriter().writeImageWords(...args),
+  designTemplate: (...args) => activeWriter().designTemplate(...args),
   learn: (...args) => activeWriter().learn(...args),
 };

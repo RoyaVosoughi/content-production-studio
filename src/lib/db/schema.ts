@@ -1,6 +1,8 @@
+import { sql } from "drizzle-orm";
 import { bigint, boolean, integer, jsonb, pgTable, primaryKey, real, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
 import type { AnimationScene, AnimationStyle } from "../video/animation";
 import type { PostImage } from "../post-image";
+import type { TemplateLook } from "../templates";
 import type { HookOption } from "../hooks";
 
 export const brandKits = pgTable("brand_kits", {
@@ -323,6 +325,22 @@ export const studioItems = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [unique("studio_items_news_channel").on(t.newsId, t.channel)],
+);
+
+/** The template library: a look for covers and pictures, from your samples, used once you approve it. */
+export const templates = pgTable(
+  "templates",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull(),
+    type: text("type").notNull(),
+    look: jsonb("look").$type<TemplateLook>().notNull(),
+    /** The sample pictures you gave, by file name in the media folder. */
+    samples: jsonb("samples").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+    approved: boolean("approved").notNull().default(false),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique("templates_type_name").on(t.type, t.name)],
 );
 
 /** One post: one platform, for one language version of an idea. */
@@ -806,6 +824,16 @@ CREATE TABLE IF NOT EXISTS studio_items (
 );
 ALTER TABLE studio_items ADD COLUMN IF NOT EXISTS meta jsonb;
 ALTER TABLE studio_items ADD COLUMN IF NOT EXISTS previous_meta jsonb;
+CREATE TABLE IF NOT EXISTS templates (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  name text NOT NULL,
+  type text NOT NULL,
+  look jsonb NOT NULL,
+  samples jsonb NOT NULL DEFAULT '[]'::jsonb,
+  approved boolean NOT NULL DEFAULT false,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT templates_type_name UNIQUE (type, name)
+);
 CREATE TABLE IF NOT EXISTS ai_usage (
   day text NOT NULL,
   model text NOT NULL,
