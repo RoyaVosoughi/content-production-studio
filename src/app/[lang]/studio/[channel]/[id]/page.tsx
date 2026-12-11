@@ -19,6 +19,7 @@ import {
   writeDraftAction,
 } from "@/app/actions";
 import { ActionForm, SubmitButton } from "@/components/action-form";
+import { CarouselItem } from "@/components/carousel-item";
 import { DraftEditor } from "@/components/draft-editor";
 import { Markdown } from "@/components/markdown";
 import { ImageFrame, PostImageEditor } from "@/components/post-image-editor";
@@ -47,6 +48,11 @@ export default async function ItemPage({ params }: { params: Promise<{ lang: str
   const [item] = await db.select().from(studioItems).where(eq(studioItems.id, id));
   if (!item || item.channel !== channel) notFound();
   const [piece] = item.pieceId ? await db.select({ ideaId: pieces.ideaId }).from(pieces).where(eq(pieces.id, item.pieceId)) : [];
+
+  if (channel === "carousel") {
+    const library = await listTemplates(db, { type: "carousel", approvedOnly: true });
+    return <CarouselItem item={item} lang={lang} t={t} library={library} profile={profile} ideaId={piece?.ideaId ?? null} />;
+  }
 
   const x = t.tabs;
   const libraryType = TEMPLATE_FOR_TAB[channel as keyof typeof TEMPLATE_FOR_TAB];
@@ -209,7 +215,7 @@ export default async function ItemPage({ params }: { params: Promise<{ lang: str
                     name="template"
                     value={kind}
                     pendingLabel={x.working}
-                    className={kind === suggestImage(platform, itemContent(item)).kind ? "btn-primary" : "btn-quiet"}
+                    className={kind === suggestImage(platform as "linkedin" | "telegram" | "website", itemContent(item)).kind ? "btn-primary" : "btn-quiet"}
                   >
                     {t.postImage.kinds[kind]}
                   </SubmitButton>
@@ -312,7 +318,7 @@ export default async function ItemPage({ params }: { params: Promise<{ lang: str
       )}
 
       <ol className="mt-6 space-y-3">
-        {stepsFor(channel).map((id) => {
+        {stepsFor(channel as Exclude<typeof channel, "carousel">).map((id) => {
           const index = POST_STEPS.indexOf(id);
           // Writing the post has no form of its own once there is a text: reviewing it is the next step.
           if (id === "draft" && index < at) return null;

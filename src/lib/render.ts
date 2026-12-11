@@ -6,7 +6,7 @@ import { StudioError } from "./errors";
 import type { Language } from "./language";
 import { readPhoto } from "./media";
 import { IMAGE_SIZES, IMAGE_VERSION, imageHtml, type PostImage } from "./post-image";
-import { SLIDE_SIZE, TEMPLATE_VERSION, slideHtml, type SlideBrand } from "./slides";
+import { SLIDE_SIZE, TEMPLATE_VERSION, slideHtml, slidePhoto, type SlideBrand } from "./slides";
 
 // Slides and post images are drawn by the Chrome already installed on this computer, which shapes
 // right-to-left text correctly. Images are kept by their content, so downloading and posting reuse the same files.
@@ -63,11 +63,15 @@ async function cached(files: string[], draw: () => Promise<Buffer[]>): Promise<B
 export async function renderSlides(content: PieceContent, language: Language, brand: SlideBrand): Promise<Buffer[]> {
   const slides = content.slides ?? [];
   if (slides.length === 0) throw new StudioError("This post has no slides.");
-  const key = keyOf({ TEMPLATE_VERSION, language, slides, photo: content.photo ?? null, brand });
+  const key = keyOf({ TEMPLATE_VERSION, language, slides, photo: content.photo ?? null, look: content.look ?? null, brand });
   const files = slides.map((_, index) => path.join(/*turbopackIgnore: true*/ RENDER_DIR(), `${key}-${index + 1}.jpg`));
   return cached(files, async () => {
-    const photoSrc = await photoData(content.photo, "The cover photo is missing. Upload it again or remove it.");
-    const pages = slides.map((slide, index) => slideHtml(slide, { index, total: slides.length, language, photoSrc, brand }));
+    const photos = await Promise.all(
+      slides.map((_, index) => photoData(slidePhoto(content, index), `The photo on slide ${index + 1} is missing. Upload it again or remove it.`)),
+    );
+    const pages = slides.map((slide, index) =>
+      slideHtml(slide, { index, total: slides.length, language, photoSrc: photos[index], brand, look: content.look }),
+    );
     return drawPages(pages, SLIDE_SIZE);
   });
 }

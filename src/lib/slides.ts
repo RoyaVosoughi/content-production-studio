@@ -1,4 +1,5 @@
 import type { Slide } from "./db/schema";
+import type { TemplateLook } from "./templates";
 import { languageInfo, type Language } from "./language";
 import { instagramLabel, type BrandColors, type Profile } from "./profile";
 import { brandFonts, brandPalette } from "./brand-style";
@@ -13,10 +14,14 @@ export function slideBrand(profile: Profile): SlideBrand {
   return { label: instagramLabel(profile), colors: profile.colors, headingStyle: profile.headingStyle };
 }
 
+/** The photo behind one slide: its own, or on the cover the post's cover photo. */
+export const slidePhoto = (content: { slides?: Slide[]; photo?: string }, index: number): string | undefined =>
+  content.slides?.[index]?.photo ?? (index === 0 ? content.photo : undefined);
+
 export const SLIDE_SIZE = { width: 1080, height: 1350 } as const;
 
 /** Change this when the design changes, so images made with the old design aren't reused. */
-export const TEMPLATE_VERSION = 4;
+export const TEMPLATE_VERSION = 5;
 
 const escape = (text: string) =>
   text.replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]!);
@@ -31,7 +36,8 @@ function fit(length: number, sizes: [number, number][]): number {
 
 /**
  * The full HTML page for one 1080 × 1350 slide.
- * photoSrc fills the cover when a photo was added; it is a URL in the preview and a data URL when rendering.
+ * photoSrc fills the slide when it has a photo; it is a URL in the preview and a data URL when rendering.
+ * look is a template from the library: its colours, where the words sit and how the slide is framed.
  */
 export function slideHtml(
   slide: Slide,
@@ -41,7 +47,8 @@ export function slideHtml(
     language,
     photoSrc,
     brand,
-  }: { index: number; total: number; language: Language; photoSrc?: string | null; brand: SlideBrand },
+    look,
+  }: { index: number; total: number; language: Language; photoSrc?: string | null; brand: SlideBrand; look?: TemplateLook | null },
 ): string {
   const info = languageInfo(language);
   // Arabic script needs more line height and no letter spacing; everything else follows the Latin settings.
@@ -71,7 +78,6 @@ export function slideHtml(
   let content: string;
   if (kind === "cover") {
     content = `
-      ${photoSrc ? `<img class="photo" src="${escape(photoSrc)}" alt="">` : ""}
       <div class="cover-inner">
         <div class="bar"></div>
         <h1 style="font-size:${titleSize}px">${title}</h1>
@@ -97,6 +103,41 @@ export function slideHtml(
       ${footer}`;
   }
 
+  // A look from the library: the cover takes its colours and place; the other slides take its accent and frame.
+  let looks = "";
+  if (look) {
+    const light = look.background === "canvas" || look.background === "amber";
+    const onLight = light && !photoSrc;
+    const ink = onLight ? COLORS.ink : "#fff";
+    const soft = onLight ? (look.background === "amber" ? COLORS.deep : COLORS.inkSoft) : COLORS.periwinkle;
+    const accent = COLORS[look.accent];
+    const center = look.align === "center";
+    const scale = { small: 0.85, medium: 1, large: 1.15 }[look.scale];
+    const place = { top: "14%", middle: "50%", bottom: "84%" }[look.position];
+    const lift = { top: "0", middle: "-50%", bottom: "-100%" }[look.position];
+    // The inside slides take the opposite of the cover, so the carousel keeps its rhythm.
+    const inside = light ? COLORS.deep : COLORS.canvas;
+    const insideInk = light ? "#fff" : COLORS.ink;
+    looks = `
+  body.cover { background: ${COLORS[look.background]}; color: ${ink}; }
+  body.cover footer, body.last footer { color: ${soft}; }
+  body.cover h1 { font-size: ${Math.round(titleSize * scale)}px !important; }
+  body.cover:not(.has-photo) .cover-inner, body.cover .cover-inner { top: ${place}; bottom: auto; transform: translateY(${lift}); text-align: ${center ? "center" : "start"}; }
+  body.cover .sub { color: ${soft}; }
+  .bar { background: ${accent}; ${center ? "margin-inline: auto;" : ""} ${look.frame === "bar" ? "" : "display: none;"} }
+  .swipe, .number { color: ${accent}; }
+  body.last { background: ${COLORS[look.background]}; color: ${ink}; }
+  body.last .text { color: ${soft}; }
+  body.last h2 { color: ${ink}; }
+  .pill { background: ${accent}; color: ${look.accent === "amber" || look.accent === "canvas" ? COLORS.deep : "#fff"}; }
+  body.point:not(.has-photo) { background: ${inside}; color: ${insideInk}; }
+  body.point:not(.has-photo) h2 { color: ${light ? "#fff" : COLORS.cobalt}; }
+  body.point:not(.has-photo) footer { color: ${light ? COLORS.periwinkle : COLORS.inkSoft}; }
+  ${center ? ".point-inner, .last-inner { text-align: center; } footer { justify-content: center; gap: 24px; }" : ""}
+  ${look.frame === "border" ? `body::before { content: ""; position: absolute; inset: 36px; border: 8px solid ${accent}; border-radius: 12px; z-index: 2; pointer-events: none; }` : ""}
+  ${look.frame === "corner" ? `body::before { content: ""; position: absolute; top: 0; inset-inline-start: 0; width: 260px; height: 260px; background: ${accent}; border-end-end-radius: 100%; z-index: 2; }` : ""}`;
+  }
+
   return `<!doctype html>
 <html lang="${language}" dir="${info.dir}">
 <head>
@@ -114,8 +155,6 @@ export function slideHtml(
   body.cover { background: ${COLORS.cobalt}; color: #fff; }
   body.cover footer { color: ${COLORS.periwinkle}; }
   .photo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-  body.cover.has-photo::after { content: ""; position: absolute; inset: 0;
-    background: linear-gradient(180deg, ${COLORS.deepClear} 25%, ${COLORS.deepShade} 58%, ${COLORS.deep} 82%); }
   .cover-inner { position: absolute; inset-inline: 96px; bottom: 190px; z-index: 1; }
   body.cover:not(.has-photo) .cover-inner { bottom: auto; top: 50%; transform: translateY(-45%); }
   body.cover footer { z-index: 1; }
@@ -136,8 +175,15 @@ export function slideHtml(
   body.last .text { color: ${COLORS.periwinkle}; }
   .pill { display: inline-block; margin-top: 64px; padding: 22px 40px; border-radius: 999px; background: ${COLORS.amber};
     color: ${COLORS.deep}; font-size: 34px; font-weight: 700; }
+
+  body.has-photo::after { content: ""; position: absolute; inset: 0;
+    background: linear-gradient(180deg, ${COLORS.deepClear} 20%, ${COLORS.deepShade} 55%, ${COLORS.deep} 85%); }
+  body.has-photo .point-inner, body.has-photo .last-inner, body.has-photo footer { z-index: 1; }
+  body.point.has-photo { background: ${COLORS.deep}; color: #fff; }
+  body.point.has-photo h2, body.point.has-photo .text { color: #fff; }
+  body.point.has-photo footer { color: ${COLORS.periwinkle}; }${looks}
 </style>
 </head>
-<body class="${kind}${kind === "cover" && photoSrc ? " has-photo" : ""}">${content}</body>
+<body class="${kind}${photoSrc ? " has-photo" : ""}">${photoSrc ? `<img class="photo" src="${escape(photoSrc)}" alt="">` : ""}${content}</body>
 </html>`;
 }

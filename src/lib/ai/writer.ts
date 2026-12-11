@@ -11,6 +11,9 @@ import type { Goal } from "../pipeline-steps";
 import { TEMPLATE_USES } from "../templates";
 import {
   ArticlePieceSchema,
+  CarouselCaptionSchema,
+  CarouselSlidesSchema,
+  CoverTitlesSchema,
   IdeaBatchSchema,
   IdeaDraftSchema,
   IdeaTextBatchSchema, NewsBatchSchema,
@@ -724,6 +727,43 @@ ${studioBrief(goal, angle, topic, source, source?.url ?? "")}`,
       );
     },
 
+    writeCarouselSlides(context, { topic, goal, angle, source, previous, request }) {
+      return run(
+        agentForPlatform("instagram"),
+        context,
+        `Write the slides of one Instagram carousel for {OWNER} about the topic below. Write 5 to 8 slides. Slide 1 is the cover: a hook title of at most 8 words, with optional text of at most 100 characters. Each middle slide makes exactly one point: a title of at most 8 words and text of at most 220 characters. The last slide is the call to action, such as saving the post or following {OWNER}. Use no Markdown symbols, hashtags or emoji. The caption is written later, so don't write one.
+
+${studioBrief(goal, angle, topic, source, source?.url ?? "")}${
+          request ? `\n<current_slides>${JSON.stringify(previous)}</current_slides>\n{OWNER} asked for this change. Leave every slide they did not mention as it is, word for word:\n<request>${request}</request>` : ""
+        }`,
+        CarouselSlidesSchema,
+      );
+    },
+
+    writeCarouselCaption(context, { topic, goal, slides, previous, request }) {
+      return run(
+        agentForPlatform("instagram"),
+        context,
+        `Write the caption and hashtags that go with this Instagram carousel for {OWNER}. The goal of the post is to ${GOAL_RULES[goal]}. The caption is 400 to 1,200 characters and adds context the slides don't repeat; it opens with a line that makes people stop, and ends by asking for one action. Use no Markdown symbols. Keep the hashtags out of the caption: give 5 to 10 relevant ones separately, written without the # sign.
+<topic>${topic}</topic>
+<slides>${JSON.stringify(slides)}</slides>${
+          request ? `\n<current>${JSON.stringify(previous)}</current>\n{OWNER} asked for this change:\n<request>${request}</request>` : ""
+        }`,
+        CarouselCaptionSchema,
+      );
+    },
+
+    writeCoverTitles(context, { topic, slides, request }) {
+      return run(
+        agentForPlatform("instagram"),
+        context,
+        `Write three different titles for the cover slide of this Instagram carousel, each at most 8 words and each a hook that makes people swipe: one that asks a question, one that promises a result, one that is bold. Use only what the slides say.
+<topic>${topic}</topic>
+<slides>${JSON.stringify(slides)}</slides>${request ? `\n{OWNER} asked for this change:\n<request>${request}</request>` : ""}`,
+        CoverTitlesSchema,
+      );
+    },
+
     writeImageWords(context, { platform, post, kind, previous, request }) {
       return run(
         agentForPlatform(platform),
@@ -844,5 +884,8 @@ export const studioWriter: WritingModel = {
   writeStudioArticle: (...args) => activeWriter().writeStudioArticle(...args),
   writeImageWords: (...args) => activeWriter().writeImageWords(...args),
   designTemplate: (...args) => activeWriter().designTemplate(...args),
+  writeCarouselSlides: (...args) => activeWriter().writeCarouselSlides(...args),
+  writeCarouselCaption: (...args) => activeWriter().writeCarouselCaption(...args),
+  writeCoverTitles: (...args) => activeWriter().writeCoverTitles(...args),
   learn: (...args) => activeWriter().learn(...args),
 };

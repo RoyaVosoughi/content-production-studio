@@ -143,8 +143,9 @@ export type CarouselData = {
   format: "slides" | "video" | null;
   caption: string | null;
   captionApproved: boolean;
-  /** Without the # sign; null until you have seen them. */
-  hashtags: string[] | null;
+  /** Without the # sign. Done once you have seen them and the count was checked. */
+  hashtags: string[];
+  hashtagsDone: boolean;
   coverTitles: string[];
   coverDone: boolean;
 };

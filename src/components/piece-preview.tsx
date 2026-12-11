@@ -1,7 +1,7 @@
 import type { PieceContent } from "@/lib/db/schema";
 import { textDirection, type Language } from "@/lib/language";
 import type { Platform } from "@/lib/platforms";
-import { SLIDE_SIZE, slideHtml, type SlideBrand } from "@/lib/slides";
+import { SLIDE_SIZE, slideHtml, slidePhoto, type SlideBrand } from "@/lib/slides";
 import { Markdown } from "./markdown";
 import { ImageFrame } from "./post-image-editor";
 
@@ -34,7 +34,6 @@ const SCALE = 0.25;
  */
 function InstagramPreview({ content, language, brand }: { content: PieceContent; language: Language; brand: PreviewBrand }) {
   const slides = content.slides ?? [];
-  const photoSrc = content.photo ? `/api/media/${content.photo}` : null;
   return (
     <div className="rounded-lg border border-[#d9d4cc] bg-white p-3 text-[#1e1e1e]">
       <div className="flex items-center gap-2">
@@ -44,7 +43,10 @@ function InstagramPreview({ content, language, brand }: { content: PieceContent;
         </p>
       </div>
       <div className="mt-3 flex snap-x gap-2 overflow-x-auto pb-2" dir="ltr" data-slides>
-        {slides.map((slide, index) => (
+        {slides.map((slide, index) => {
+          const photo = slidePhoto(content, index);
+          const photoSrc = photo ? `/api/media/${photo}` : null;
+          return (
           <div
             key={index}
             className="shrink-0 snap-start overflow-hidden rounded-md bg-mist"
@@ -53,14 +55,15 @@ function InstagramPreview({ content, language, brand }: { content: PieceContent;
             <iframe
               title={`${index + 1} / ${slides.length}`}
               sandbox=""
-              srcDoc={slideHtml(slide, { index, total: slides.length, language, photoSrc, brand: brand.slides })}
+              srcDoc={slideHtml(slide, { index, total: slides.length, language, photoSrc, brand: brand.slides, look: content.look })}
               width={SLIDE_SIZE.width}
               height={SLIDE_SIZE.height}
               className="pointer-events-none origin-top-left border-0"
               style={{ transform: `scale(${SCALE})` }}
             />
           </div>
-        ))}
+          );
+        })}
       </div>
       <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-relaxed" dir={textDirection(language)}>
         <span className="font-semibold" dir="ltr">

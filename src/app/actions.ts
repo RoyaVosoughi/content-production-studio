@@ -12,9 +12,10 @@ import { getDb } from "@/lib/db/client";
 import type { EditPlan } from "@/lib/db/schema";
 import { savePhoto } from "@/lib/media";
 import * as news from "@/lib/news";
+import * as carousel from "@/lib/carousel";
 import * as pipeline from "@/lib/pipeline";
 import * as library from "@/lib/template-library";
-import { isBuiltTab, POST_STEPS, type BuiltTab } from "@/lib/pipeline-steps";
+import { CAROUSEL_STEPS, isBuiltTab, POST_STEPS, type BuiltTab } from "@/lib/pipeline-steps";
 import { StudioError } from "@/lib/errors";
 import { STRINGS } from "@/lib/i18n";
 import { isContentLanguage, isUiLanguage, uiLocale, type Language, type UiLanguage } from "@/lib/language";
@@ -392,9 +393,119 @@ export async function approveImageAction(_: ActionState, form: FormData) {
 
 export async function reopenStepAction(_: ActionState, form: FormData) {
   return perform(async () => {
-    const step = POST_STEPS.find((id) => id === text(form, "step"));
+    const step = [...POST_STEPS, ...CAROUSEL_STEPS].find((id) => id === text(form, "step"));
     if (!step) throw new StudioError("Unknown step.");
     await pipeline.reopenStep(await getDb(), text(form, "itemId"), step);
+  });
+}
+
+/** The carousel's steps. The slides' texts are written by writeDraftAction, which hands over to the carousel. */
+export async function reviseSlidesAction(_: ActionState, form: FormData) {
+  return perform(async () => {
+    await carousel.writeSlides(await studio.defaultDeps(), text(form, "itemId"), requestFrom(form));
+  });
+}
+
+export async function saveSlidesAction(_: ActionState, form: FormData) {
+  return perform(async () => {
+    const titles = form.getAll("title").map(String);
+    const texts = form.getAll("text").map(String);
+    const photos = form.getAll("photo").map(String);
+    const slides = titles.map((title, index) => ({ title, text: texts[index] ?? "", photo: photos[index] ?? "" }));
+    await carousel.saveSlides(await getDb(), text(form, "itemId"), draftVersionFrom(form), slides);
+  });
+}
+
+export async function undoSlidesAction(_: ActionState, form: FormData) {
+  return perform(async () => {
+    await carousel.undoSlides(await getDb(), text(form, "itemId"), draftVersionFrom(form));
+  });
+}
+
+export async function approveSlidesAction(_: ActionState, form: FormData) {
+  return perform(async () => {
+    await carousel.approveSlides(await getDb(), text(form, "itemId"), draftVersionFrom(form));
+  });
+}
+
+/** A picture for one slide, uploaded by you. */
+export async function slidePhotoAction(_: ActionState, form: FormData) {
+  return perform(async () => {
+    const file = form.get("photo");
+    if (!(file instanceof File) || file.size === 0) throw new StudioError("Choose a photo first.");
+    await carousel.setSlidePhoto(await getDb(), text(form, "itemId"), Number(text(form, "slide")), await savePhoto(file));
+  });
+}
+
+export async function removeSlidePhotoAction(_: ActionState, form: FormData) {
+  return perform(async () => {
+    await carousel.setSlidePhoto(await getDb(), text(form, "itemId"), Number(text(form, "slide")), null);
+  });
+}
+
+export async function chooseStyleAction(_: ActionState, form: FormData) {
+  return perform(async () => {
+    await carousel.chooseStyle(await getDb(), text(form, "itemId"), text(form, "templateId") || null);
+  });
+}
+
+export async function finishImagesAction(_: ActionState, form: FormData) {
+  return perform(async () => {
+    await carousel.finishImages(await getDb(), text(form, "itemId"));
+  });
+}
+
+export async function approvePreviewAction(_: ActionState, form: FormData) {
+  return perform(async () => {
+    await carousel.approvePreview(await getDb(), text(form, "itemId"));
+  });
+}
+
+export async function chooseFormatAction(_: ActionState, form: FormData) {
+  return perform(async () => {
+    await carousel.chooseFormat(await getDb(), text(form, "itemId"), text(form, "format"));
+  });
+}
+
+/** The caption and its hashtags: written, or written again after a change you asked for. */
+export async function writeCaptionAction(_: ActionState, form: FormData) {
+  return perform(async () => {
+    const request = text(form, "request");
+    if (request.length > MAX_REQUEST_LENGTH) throw new StudioError("Please shorten your request.");
+    await carousel.writeCaption(await studio.defaultDeps(), text(form, "itemId"), request);
+  });
+}
+
+export async function saveCaptionAction(_: ActionState, form: FormData) {
+  return perform(async () => {
+    await carousel.saveCaption(await getDb(), text(form, "itemId"), text(form, "caption"));
+  });
+}
+
+export async function approveCaptionAction(_: ActionState, form: FormData) {
+  return perform(async () => {
+    await carousel.approveCaption(await getDb(), text(form, "itemId"));
+  });
+}
+
+export async function saveHashtagsAction(_: ActionState, form: FormData) {
+  return perform(async () => {
+    await carousel.saveHashtags(await getDb(), text(form, "itemId"), text(form, "hashtags"));
+  });
+}
+
+export async function coverTitlesAction(_: ActionState, form: FormData) {
+  return perform(async () => {
+    const request = text(form, "request");
+    if (request.length > MAX_REQUEST_LENGTH) throw new StudioError("Please shorten your request.");
+    await carousel.proposeCoverTitles(await studio.defaultDeps(), text(form, "itemId"), request);
+  });
+}
+
+export async function chooseCoverTitleAction(_: ActionState, form: FormData) {
+  return perform(async () => {
+    // A written title wins over a ticked one.
+    await carousel.chooseCoverTitle(await getDb(), text(form, "itemId"), text(form, "own") || text(form, "title"));
   });
 }
 

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { AGENT_IDS, type AgentId } from "../agents/roster";
 import type { BrandKitFields } from "../brand-seed";
-import type { PieceContent, SampleMeasures, ScenarioContent, ScriptPart } from "../db/schema";
+import type { PieceContent, SampleMeasures, ScenarioContent, ScriptPart, Slide } from "../db/schema";
 import type { Language } from "../language";
 import type { Goal } from "../pipeline-steps";
 import type { ImageKind } from "../post-image";
@@ -98,6 +98,18 @@ export const InstagramPieceSchema = z.object({
     )
     .describe("5 to 8 slides: a cover, one point per slide, and a call to action last"),
   body: z.string().describe("The caption, exactly as it will appear, with the hashtags on the last line"),
+});
+
+/** The Studio carousel's slides: the same shape the Instagram post uses. */
+export const CarouselSlidesSchema = z.object({ slides: InstagramPieceSchema.shape.slides });
+
+export const CarouselCaptionSchema = z.object({
+  caption: z.string().describe("The caption, exactly as it will appear, with no hashtags in it"),
+  hashtags: z.array(z.string()).describe("5 to 10 relevant hashtags, each written without the # sign"),
+});
+
+export const CoverTitlesSchema = z.object({
+  titles: z.array(z.string()).describe("Three different cover titles of at most 8 words each, the first being the best"),
 });
 
 export const VideoPieceSchema = z.object({
@@ -423,6 +435,25 @@ export interface WritingModel {
     context: WritingContext,
     input: { platform: "linkedin" | "telegram" | "website"; post: string; kind: ImageKind; previous: unknown; request: string },
   ): Promise<z.infer<typeof ImageWordsSchema>>;
+  /** The Carousel tab's slide texts, or a change to them the author asked for. */
+  writeCarouselSlides(
+    context: WritingContext,
+    input: {
+      topic: string;
+      goal: Goal;
+      angle: string;
+      source: { url: string; title: string; summary: string; text: string } | null;
+      previous: Slide[] | null;
+      request: string;
+    },
+  ): Promise<z.infer<typeof CarouselSlidesSchema>>;
+  /** The carousel's caption and hashtags from its approved slides, or a change the author asked for. */
+  writeCarouselCaption(
+    context: WritingContext,
+    input: { topic: string; goal: Goal; slides: Slide[]; previous: { caption: string; hashtags: string[] } | null; request: string },
+  ): Promise<z.infer<typeof CarouselCaptionSchema>>;
+  /** Three titles for the cover slide. */
+  writeCoverTitles(context: WritingContext, input: { topic: string; slides: Slide[]; request: string }): Promise<z.infer<typeof CoverTitlesSchema>>;
   /** A new template's look from its name and type, or a change to it the author asked for. */
   designTemplate(
     context: WritingContext,

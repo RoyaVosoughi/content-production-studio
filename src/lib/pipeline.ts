@@ -1,5 +1,6 @@
 import { and, desc, eq, sql } from "drizzle-orm";
 import { agentForPlatform } from "./agents/roster";
+import { carouselContent, reopenCarousel, writeSlides } from "./carousel";
 import { describeEdit, recordOwnerFeedback } from "./agents/team";
 import type { Db } from "./db/client";
 import { ideas, newsItems, pieces, templates, pieceVersions, scenarios, scenarioVersions, studioItems } from "./db/schema";
@@ -8,7 +9,7 @@ import { StudioError } from "./errors";
 import type { Language } from "./language";
 import { listNews } from "./news";
 import type { NewsChannel } from "./news-channels";
-import { currentStep, isGoal, NO_IMAGE, platformOf, type BuiltTab, type PostStep } from "./pipeline-steps";
+import { carouselStep, currentStep, isGoal, NO_IMAGE, platformOf, POST_STEPS, type BuiltTab, type CarouselStep, type PostStep } from "./pipeline-steps";
 import { BODY_LIMITS, contentProblem, PLATFORM_NAMES, slugify } from "./platforms";
 import { cleanImage, imageProblem, isImageKind, suggestImage, TELEGRAM_CAPTION_LIMIT, type PostImage } from "./post-image";
 import { requireProfile } from "./profile";
@@ -169,6 +170,8 @@ async function newDraft(db: Db, item: StudioItem, draft: string, meta: ArticleMe
 /** Step 4: the post, written from the topic, source, goal and your view. */
 export async function writeDraft({ db, writer }: StudioDeps, id: string) {
   const item = await openItem(db, id);
+  // A carousel's text is its slides, written by the carousel's own steps.
+  if (item.channel === "carousel") return writeSlides({ db, writer } as StudioDeps, id);
   const goal = item.goal ?? "";
   if (!isGoal(goal) || item.article === null || item.angle === null) {
     throw new StudioError("Finish the steps before this one first.");
@@ -355,8 +358,11 @@ export async function approveImage(db: Db, id: string) {
 }
 
 /** Opens an earlier step again. Whatever was built on its answer is done again too. */
-export async function reopenStep(db: Db, id: string, step: PostStep) {
-  await openItem(db, id);
+export async function reopenStep(db: Db, id: string, step: PostStep | CarouselStep) {
+  const item = await openItem(db, id);
+  if (item.channel === "carousel") return reopenCarousel(db, id, step as CarouselStep);
+  if (!(POST_STEPS as readonly string[]).includes(step)) throw new StudioError("That step can't be opened again.");
+  step = step as PostStep;
   const image = { template: null, image: null, imageApproved: false };
   if (step === "topic") return set(db, id, { goal: null, angle: null, approved: false, ...image });
   if (step === "angle") return set(db, id, { angle: null, approved: false, ...image });
@@ -375,18 +381,28 @@ export async function sendToPublish(db: Db, id: string): Promise<{ ideaId: strin
     const [piece] = await db.select({ ideaId: pieces.ideaId }).from(pieces).where(eq(pieces.id, item.pieceId));
     return { ideaId: piece.ideaId };
   }
-  if (currentStep(item) !== "publish") throw new StudioError("Finish the steps before this one first.");
+  const carousel = item.channel === "carousel";
+  if ((carousel ? carouselStep(item) : currentStep(item)) !== "publish") throw new StudioError("Finish the steps before this one first.");
   const platform = platformFor(item);
-  const content = { ...itemContent(item), ...(item.template !== NO_IMAGE && item.image ? { image: item.image } : {}) };
+  const content = carousel
+    ? carouselContent(item)
+    : { ...itemContent(item), ...(item.template !== NO_IMAGE && item.image ? { image: item.image } : {}) };
+  const problem = carousel ? contentProblem(platform, content) : null;
+  if (problem) throw new StudioError(problem);
   if (content.body.length > BODY_LIMITS[platform]) throw new StudioError(`This is too long for ${PLATFORM_NAMES[platform]}.`);
-  const title = content.title || item.topic.slice(0, 100);
+  const title = content.title || content.slides?.[0]?.title || item.topic.slice(0, 100);
   const sources = item.sourceUrl ? [{ url: item.sourceUrl, title: item.sourceTitle || title, publishedDate: null }] : [];
   // The post page is built around an idea and its scenario, so the approved text gives both.
   const scenario = {
     title,
     hook: "",
     // An article is outlined by its summary, a short post by its paragraphs.
-    mainPoints: (content.excerpt ? [content.excerpt] : content.body.split(/\n\s*\n/)).map((part) => part.trim()).filter(Boolean),
+    mainPoints: (content.slides
+      ? content.slides.slice(1).map((slide) => slide.title)
+      : content.excerpt
+        ? [content.excerpt]
+        : content.body.split(/\n\s*\n/)
+    ).map((part) => part.trim()).filter(Boolean),
     angle: item.angle ?? "",
     example: "",
     callToAction: "",
