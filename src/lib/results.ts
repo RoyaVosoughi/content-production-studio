@@ -2,7 +2,8 @@ import { and, eq } from "drizzle-orm";
 import { agentForPlatform } from "./agents/roster";
 import { recordSignal } from "./agents/team";
 import type { Db } from "./db/client";
-import { ideas, pieces, pieceVersions, postResults, publications, type ResultNumbers } from "./db/schema";
+import { ideas, pieces, pieceVersions, postResults, publications, studioItems, type ResultNumbers } from "./db/schema";
+import { GOALS, isGoal, type Goal } from "./pipeline-steps";
 import { hookKindOf, hookRecordLines, hookTally, type HookKind, type HookTally } from "./hooks";
 import { StudioError } from "./errors";
 import { isContentLanguage, languageInfo, type Language } from "./language";
@@ -81,6 +82,8 @@ export type PostedRow = {
   pairId: string;
   ideaTitle: string;
   pillar: string;
+  /** What the post is for, as chosen in its Studio tab; null for posts made another way. */
+  goal: Goal | null;
   /** The post's own title, or the start of its text. */
   opening: string;
   /** The kind of hook it went out with, or null when it opened with your own words. */
@@ -101,15 +104,16 @@ function openingOf(content: { title?: string; body: string }): string {
 /** Every post that is live, in both languages, newest first, with its numbers if you added them. */
 export async function postedPieces(db: Db): Promise<PostedRow[]> {
   const rows = await db
-    .select({ piece: pieces, publication: publications, idea: ideas, version: pieceVersions, result: postResults })
+    .select({ piece: pieces, publication: publications, idea: ideas, version: pieceVersions, result: postResults, goal: studioItems.goal })
     .from(publications)
     .innerJoin(pieces, eq(pieces.id, publications.pieceId))
     .innerJoin(ideas, eq(ideas.id, pieces.ideaId))
     .innerJoin(pieceVersions, and(eq(pieceVersions.pieceId, pieces.id), eq(pieceVersions.version, publications.version)))
     .leftJoin(postResults, eq(postResults.pieceId, pieces.id))
+    .leftJoin(studioItems, eq(studioItems.pieceId, pieces.id))
     .where(eq(publications.status, "posted"));
   return rows
-    .flatMap(({ piece, publication, idea, version, result }): PostedRow[] => {
+    .flatMap(({ piece, publication, idea, version, result, goal }): PostedRow[] => {
       if (!isPlatform(piece.platform) || !isContentLanguage(idea.language)) return [];
       return [
         {
@@ -120,6 +124,7 @@ export async function postedPieces(db: Db): Promise<PostedRow[]> {
           pairId: idea.pairId,
           ideaTitle: idea.title,
           pillar: idea.pillar,
+          goal: goal && isGoal(goal) ? goal : null,
           opening: openingOf(version.content),
           hookKind: hookKindOf(piece.platform, version.content),
           url: publication.url,
@@ -144,6 +149,23 @@ export async function resultsOverview(db: Db): Promise<RankedRow[]> {
   );
   const byPiece = new Map(measured.map((row) => [row.pieceId, row]));
   return posted.map((row) => byPiece.get(row.pieceId) ?? { ...row, score: null, standing: null });
+}
+
+export type GoalTally = { goal: Goal; posts: number; compared: number; score: number | null };
+
+/** Live posts per goal, with the average score of the ones that have numbers. Every goal is listed, even with none. */
+export function goalSummary(rows: RankedRow[]): { goals: GoalTally[]; untagged: number } {
+  const goals = GOALS.map((goal): GoalTally => {
+    const mine = rows.filter((row) => row.goal === goal);
+    const scores = mine.flatMap((row) => (row.score === null ? [] : [row.score]));
+    return {
+      goal,
+      posts: mine.length,
+      compared: scores.length,
+      score: scores.length > 0 ? scores.reduce((a, b) => a + b, 0) / scores.length : null,
+    };
+  });
+  return { goals, untagged: rows.filter((row) => row.goal === null).length };
 }
 
 /** Average score per content pillar, across networks, for pillars with compared posts. */

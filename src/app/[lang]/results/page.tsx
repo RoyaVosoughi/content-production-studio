@@ -7,7 +7,7 @@ import { languageName, textDirection, uiLocale, type UiLanguage as Language } fr
 import { readyPage } from "@/lib/view";
 import { platformLabel, PLATFORMS, RESULT_METRICS, type Metric, type Platform } from "@/lib/platforms";
 import { bestAndWorst, patternsOf, weeklySummary, type Group } from "@/lib/insights";
-import { hookOverview, MIN_TO_COMPARE, pillarSummary, resultsOverview, type RankedRow } from "@/lib/results";
+import { goalSummary, hookOverview, MIN_TO_COMPARE, pillarSummary, resultsOverview, type RankedRow } from "@/lib/results";
 import type { HookTally } from "@/lib/hooks";
 import { ScoreBar, StandingBadge } from "@/components/results-parts";
 
@@ -27,6 +27,7 @@ export default async function ResultsPage({ params }: { params: Promise<{ lang: 
   const waiting = rows.filter((row) => !row.numbers);
   const measured = rows.filter((row) => row.numbers);
   const pillars = pillarSummary(rows);
+  const byGoal = goalSummary(rows);
   const hooks = await hookOverview(db);
   const number = formatNumber(lang);
   const networks = PLATFORMS.filter((platform) => measured.some((row) => row.platform === platform));
@@ -66,6 +67,30 @@ export default async function ResultsPage({ params }: { params: Promise<{ lang: 
                   </article>
                 ))}
               </div>
+            )}
+          </section>
+
+          <section className="mt-10" aria-labelledby="goals" data-goals>
+            <h2 id="goals" className="font-display text-xl font-semibold">
+              {t.resultsByGoal}
+            </h2>
+            <p className="mt-1 max-w-2xl text-sm text-ink-soft">{t.resultsByGoalHint}</p>
+            <ul className="mt-4 space-y-3">
+              {byGoal.goals.map((entry) => (
+                <li key={entry.goal} data-goal={entry.goal}>
+                  <div className="flex flex-wrap items-baseline justify-between gap-2">
+                    <span className="font-medium">{t.tabs.goals[entry.goal]}</span>
+                    <span className="label">
+                      {(entry.posts === 1 ? t.resultsOnePost : t.resultsPosts).replace("{count}", number(entry.posts))} ·{" "}
+                      {entry.score === null ? t.resultsGoalNoScore : t.resultsScore.replace("{score}", number(entry.score, 1))}
+                    </span>
+                  </div>
+                  {entry.score !== null && <ScoreBar score={entry.score} />}
+                </li>
+              ))}
+            </ul>
+            {byGoal.untagged > 0 && (
+              <p className="mt-3 text-sm text-ink-soft">{t.resultsGoalUntagged.replace("{count}", number(byGoal.untagged))}</p>
             )}
           </section>
 

@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { studioDb } from "./fixtures/brand";
 import { createLocalDb, type Db } from "@/lib/db/client";
-import { agentSignals, ideas, pieces, pieceVersions, publications } from "@/lib/db/schema";
+import { agentSignals, ideas, pieces, pieceVersions, publications, studioItems } from "@/lib/db/schema";
 import { StudioError } from "@/lib/errors";
 import type { Platform } from "@/lib/platforms";
-import { parseNumbers, performanceBrief, pillarSummary, rankResults, responseRate, resultsOverview, saveResults } from "@/lib/results";
+import { parseNumbers, goalSummary, performanceBrief, pillarSummary, rankResults, responseRate, resultsOverview, saveResults } from "@/lib/results";
 import { generateIdeas, type StudioDeps } from "@/lib/studio";
 import { passingTeam } from "./fakes";
 
@@ -168,5 +168,37 @@ describe("learning in new ideas", () => {
     const post = await livePost("Only one", "telegram");
     await saveResults(db, post.pieceId, { views: "10" }, "");
     expect(await performanceBrief(db, "en")).toEqual([]);
+  });
+});
+
+describe("goals", () => {
+  async function tag(pieceId: string, goal: string) {
+    await db.insert(studioItems).values({ language: "en", channel: "linkedin", topic: "T", goal, pieceId });
+  }
+
+  it("counts live posts per goal and leaves out the ones made before goals", async () => {
+    const a = await livePost("A", "linkedin");
+    const b = await livePost("B", "linkedin");
+    const c = await livePost("C", "linkedin");
+    await livePost("Old", "linkedin");
+    await tag(a.pieceId, "attract");
+    await tag(b.pieceId, "attract");
+    await tag(c.pieceId, "product");
+    const { goals, untagged } = goalSummary(await resultsOverview(db));
+    expect(goals.map((entry) => [entry.goal, entry.posts])).toEqual([["attract", 2], ["trust", 0], ["product", 1]]);
+    expect(untagged).toBe(1);
+  });
+
+  it("averages the score only over posts that have numbers", async () => {
+    const posts = [await livePost("A", "linkedin"), await livePost("B", "linkedin"), await livePost("C", "linkedin"), await livePost("D", "linkedin")];
+    for (const post of posts) await tag(post.pieceId, "trust");
+    await saveResults(db, posts[0].pieceId, { views: "100", likes: "5" }, "");
+    await saveResults(db, posts[1].pieceId, { views: "100", likes: "5" }, "");
+    await saveResults(db, posts[2].pieceId, { views: "400", likes: "20" }, "");
+    const trust = goalSummary(await resultsOverview(db)).goals.find((entry) => entry.goal === "trust");
+    expect(trust?.posts).toBe(4);
+    expect(trust?.compared).toBe(3);
+    expect(trust?.score).not.toBeNull();
+    expect(goalSummary(await resultsOverview(db)).goals.find((entry) => entry.goal === "attract")?.score).toBeNull();
   });
 });

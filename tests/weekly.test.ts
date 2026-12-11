@@ -34,6 +34,7 @@ function row(
     pairId: `pair${count}`,
     ideaTitle: `Idea ${count}`,
     pillar,
+    goal: null,
     opening: "Opening",
     hookKind,
     url: null,
