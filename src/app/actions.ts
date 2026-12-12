@@ -614,6 +614,19 @@ export async function saveReelBriefAction(_: ActionState, form: FormData) {
   });
 }
 
+export async function findReelPartsAction(_: ActionState, form: FormData) {
+  return perform(async () => {
+    await reels.findBestParts(await studio.defaultDeps(), text(form, "itemId"));
+  });
+}
+
+export async function chooseReelPartAction(_: ActionState, form: FormData) {
+  return perform(async () => {
+    const part = text(form, "part");
+    await reels.choosePart(await getDb(), text(form, "itemId"), part === "all" ? null : Number(part));
+  });
+}
+
 export async function approveStoryboardAction(_: ActionState, form: FormData) {
   return perform(async () => {
     await reels.approveStoryboard(await getDb(), text(form, "itemId"));

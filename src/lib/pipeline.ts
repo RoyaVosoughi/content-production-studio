@@ -430,7 +430,8 @@ export async function sendToPublish(db: Db, id: string): Promise<{ ideaId: strin
   return db.transaction(async (tx) => {
     const [idea] = await tx
       .insert(ideas)
-      .values({ language: item.language, title, hook: "", angle: item.angle ?? "", whyNow: "", pillar: "", sources, status: "approved" })
+      // A clip uploaded in the Reels tab is filed under this pair id, so the post finds it.
+      .values({ ...(reel && reelOf(item).pairId ? { pairId: reelOf(item).pairId! } : {}), language: item.language, title, hook: "", angle: item.angle ?? "", whyNow: "", pillar: "", sources, status: "approved" })
       .returning({ id: ideas.id });
     await tx.insert(scenarios).values({ ideaId: idea.id, currentVersion: 1, approvedVersion: 1, channels: null });
     await tx.insert(scenarioVersions).values({ ideaId: idea.id, version: 1, content: scenario, origin: "edit" });

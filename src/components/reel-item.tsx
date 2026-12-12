@@ -12,6 +12,8 @@ import {
   makeReelCoverAction,
   reelHooksAction,
   approveStoryboardAction,
+  chooseReelPartAction,
+  findReelPartsAction,
   reelTitlesAction,
   saveReelBriefAction,
   reopenStepAction,
@@ -31,16 +33,18 @@ import type { Strings } from "@/lib/i18n";
 import { textDirection, uiLocale, type UiLanguage } from "@/lib/language";
 import { GOALS, REEL_STEPS, reelStep, type ReelStep } from "@/lib/pipeline-steps";
 import { INSTAGRAM_HASHTAG_LIMIT } from "@/lib/platforms";
-import { BRIEF_LIMIT, partSeconds, reelOf, SCRIPT_LIMITS } from "@/lib/reels";
+import { BRIEF_LIMIT, partSeconds, reelOf, SCRIPT_LIMITS, type ReelClip } from "@/lib/reels";
 import { slideBrand } from "@/lib/slides";
 import type { Template } from "@/lib/template-library";
+import { formatTime, MOMENTS_MIN_CLIP } from "@/lib/video/edit";
 import { ActionForm, SubmitButton } from "./action-form";
 import { ImageFrame } from "./post-image-editor";
+import { ReelClipUpload } from "./reel-clip";
 
 type Item = typeof studioItems.$inferSelect;
 
 /** The steps that can be opened again once answered. The others follow from these. */
-const REOPENABLE: ReelStep[] = ["topic", "angle", "branch", "hook", "script", "caption", "hashtags", "titles", "cover", "brief", "storyboard"];
+const REOPENABLE: ReelStep[] = ["topic", "angle", "branch", "hook", "clip", "part", "script", "caption", "hashtags", "titles", "cover", "brief", "storyboard"];
 /** Empty rows at the end of the script, for parts you want to add. */
 const SPARE_PARTS = 2;
 
@@ -52,7 +56,10 @@ export function ReelItem({
   library,
   profile,
   ideaId,
+  clip,
 }: {
+  /** The clip uploaded for an existing video, and how reading it is going. */
+  clip: ReelClip | null;
   item: Item;
   lang: UiLanguage;
   t: Strings;
@@ -72,6 +79,9 @@ export function ReelItem({
   const number = (value: number) => value.toLocaleString(uiLocale(lang));
   const hidden = <input type="hidden" name="itemId" value={item.id} />;
   const script = data.script ?? [];
+  // Where a part starts and ends in the clip, as minutes and seconds.
+  const timeAt = (phrase: number) => formatTime(clip?.starts[phrase] ?? 0);
+  const timeEnd = (phrase: number) => formatTime(clip?.starts[phrase + 1] ?? clip?.duration ?? 0);
   // The brand's colours for the cover picture.
   const brand = slideBrand(profile);
   const cover = data.cover && (
@@ -104,6 +114,8 @@ export function ReelItem({
     angle: item.angle ? <p dir={dir}>{item.angle}</p> : <p className="text-ink-soft">{x.noViewGiven}</p>,
     branch: <p className="text-ink-soft">{data.branch === "new" ? r.branchNewDone : r.branchExistingDone}</p>,
     hook: <p dir={dir}>{data.hook}</p>,
+    clip: <p className="text-ink-soft">{r.clipDone.replace("{name}", clip?.originalName ?? "")}</p>,
+    part: <p className="text-ink-soft">{data.part ? r.partNow.replace("{from}", timeAt(data.part.from)).replace("{to}", timeEnd(data.part.to)) : r.partNowAll}</p>,
     script: <p className="text-ink-soft">{r.partsCount.replace("{count}", number(script.length))}</p>,
     caption: (
       <p dir={dir} className="whitespace-pre-wrap break-words">
@@ -254,6 +266,60 @@ export function ReelItem({
             </ActionForm>
           </>
         );
+      case "clip":
+        return (
+          <>
+            <p className="mb-2">{r.clipAsk}</p>
+            <ReelClipUpload itemId={item.id} clip={clip} language={lang} t={t} />
+          </>
+        );
+      case "part": {
+        // The clip is still being read, or could not be: show how it is going until it is ready.
+        if (!clip || clip.status !== "ready") {
+          return (
+            <>
+              <p className="mb-2 text-ink-soft">{r.clipWaiting}</p>
+              <ReelClipUpload itemId={item.id} clip={clip} language={lang} t={t} />
+            </>
+          );
+        }
+        const short = (clip.duration ?? 0) < MOMENTS_MIN_CLIP;
+        return (
+          <>
+          <ActionForm action={chooseReelPartAction}>
+            {hidden}
+            <p className="mb-2">{short ? r.partShort : r.partAsk}</p>
+            {data.moments.length > 0 && (
+              <ol className="space-y-2" data-parts>
+                {data.moments.map((moment, index) => (
+                  <li key={index} className="flex flex-wrap items-start justify-between gap-3 rounded-lg border border-mist p-3" data-part={index}>
+                    <div className="min-w-0 flex-1">
+                      <p className="font-medium" dir={dir}>{moment.title}</p>
+                      <p className="label" dir="ltr">{r.partRange.replace("{from}", timeAt(moment.from)).replace("{to}", timeEnd(moment.to))}</p>
+                      {moment.why && <p className="mt-1 text-ink-soft" dir={dir}>{moment.why}</p>}
+                    </div>
+                    <SubmitButton name="part" value={String(index)} pendingLabel={x.saving}>
+                      {r.partUse}
+                    </SubmitButton>
+                  </li>
+                ))}
+              </ol>
+            )}
+            <div className="mt-3 flex flex-wrap gap-2">
+              <SubmitButton name="part" value="all" pendingLabel={x.saving} className={data.moments.length === 0 ? "btn-primary" : undefined}>
+                {r.partAll}
+              </SubmitButton>
+            </div>
+          </ActionForm>
+          {!short && (
+            <ActionForm action={findReelPartsAction} className="mt-2 border-t border-mist pt-2">
+              {hidden}
+              <SubmitButton pendingLabel={x.working}>{data.moments.length > 0 ? r.partFindAgain : r.partFind}</SubmitButton>
+            </ActionForm>
+          )}
+          </>
+        );
+      }
       case "script":
         if (!data.script) {
           return (
@@ -518,6 +584,8 @@ export function ReelItem({
         {REEL_STEPS.map((id, index) => {
           // An existing video has no script to write.
           if ((id === "script" || id === "storyboard") && data.branch === "existing") return null;
+          // A new video has no clip yet.
+          if ((id === "clip" || id === "part") && data.branch !== "existing") return null;
           const here = step === id;
           const done = index < at;
           return (

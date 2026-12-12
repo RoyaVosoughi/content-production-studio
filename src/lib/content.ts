@@ -709,7 +709,7 @@ export async function markPostedByHand(db: Db, pieceId: string, version: number,
 
 // ---- Video ----
 
-async function readyClip(db: Db, id: string): Promise<Clip | null> {
+export async function readyClip(db: Db, id: string): Promise<Clip | null> {
   let [clip] = await db.select().from(footage).where(eq(footage.id, id));
   if (!clip || clip.status !== "ready" || !clip.phrases || !clip.duration || !clip.width || !clip.height) return null;
   if (needsPauses({ ...clip, phrases: clip.phrases })) {

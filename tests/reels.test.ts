@@ -1,15 +1,22 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { WritingModel } from "@/lib/ai/types";
-import { getPieces } from "@/lib/content";
+import { eq } from "drizzle-orm";
+import { getPieces, videoState } from "@/lib/content";
+import { footage, ideas } from "@/lib/db/schema";
+import { PAUSES_VERSION } from "@/lib/video/edit";
+import { waitForJob } from "@/lib/video/footage";
 import { answerAngle, chooseGoal, requireItem, reopenStep, sendToPublish, startFromInput } from "@/lib/pipeline";
 import { reelStep } from "@/lib/pipeline-steps";
 import {
   approveCaption,
   approveStoryboard,
   approveScript,
+  attachClip,
   chooseBranch,
   chooseCoverTitle,
   chooseHook,
+  choosePart,
+  findBestParts,
   makeCover,
   partSeconds,
   proposeCoverTitles,
@@ -133,6 +140,10 @@ describe("the reel's steps", () => {
     const id = await atBranch();
     await chooseBranch(deps, id, "existing");
     await chooseHook(deps.db, id, HOOKS[0].text);
+    // The clip and its part come instead of the script.
+    expect(await stepOf(id)).toBe("clip");
+    await readyClip(id);
+    await choosePart(deps.db, id, null);
     expect(await stepOf(id)).toBe("caption");
     await expect(writeScript(deps, id)).rejects.toThrow(/hook/);
     await writeCaption(deps, id);
@@ -303,6 +314,123 @@ describe("the edit brief and the shots", () => {
   });
 });
 
+/** 20 phrases of 6 seconds, so a clip of two minutes. */
+const PHRASES = Array.from({ length: 20 }, (_, index) => ({
+  start: index * 6,
+  end: index * 6 + 5.5,
+  text: `Phrase ${index}`,
+  words: [{ text: `Phrase ${index}`, start: index * 6, end: index * 6 + 5.5 }],
+}));
+
+/** Uploads a clip and finishes reading it without FFmpeg: the studio's own reading fails on this fake file, so the result is written after. */
+async function readyClip(id: string, duration = 120) {
+  const clipId = await attachClip(deps.db, id, { file: "00000000-0000-4000-8000-000000000001.mp4", originalName: "take.mp4", size: 10 });
+  await waitForJob(`footage:${clipId}`);
+  await deps.db
+    .update(footage)
+    .set({ status: "ready", stage: null, error: null, duration, width: 1080, height: 1920, phrases: PHRASES, pauses: [], pausesVersion: PAUSES_VERSION })
+    .where(eq(footage.id, clipId));
+  return clipId;
+}
+
+describe("a video you already have", () => {
+  const moments = (extra: object[] = []) => ({
+    moments: [
+      { from: 0, to: 3, title: "The opening", hook: "Open", why: "Clear start", score: 6 },
+      { from: 6, to: 11, title: "The price story", hook: "Price", why: "A real story", score: 9 },
+      ...extra,
+    ],
+  });
+  const withFindMoments = (answer: object) => {
+    (deps.writer as unknown as { findMoments: unknown }).findMoments = vi.fn(async () => answer);
+  };
+
+  async function atClip() {
+    const id = await atBranch();
+    await chooseBranch(deps, id, "existing");
+    await chooseHook(deps.db, id, HOOKS[0].text);
+    return id;
+  }
+
+  it("asks for the clip after the hook, then for the part, and skips both for a new video", async () => {
+    const id = await atClip();
+    expect(await stepOf(id)).toBe("clip");
+    await readyClip(id);
+    expect(await stepOf(id)).toBe("part");
+    await choosePart(deps.db, id, null);
+    expect(await stepOf(id)).toBe("caption");
+
+    const fresh = await atBranch();
+    await chooseBranch(deps, fresh, "new");
+    await chooseHook(deps.db, fresh, HOOKS[0].text);
+    expect(await stepOf(fresh)).toBe("script");
+  });
+
+  it("files the clip under a pair id the post takes later, and keeps it when the hook changes", async () => {
+    const id = await atClip();
+    const clipId = await readyClip(id);
+    const data = await dataOf(id);
+    expect(data.pairId).toMatch(/^[0-9a-f-]{36}$/);
+    const [row] = await deps.db.select().from(footage).where(eq(footage.id, clipId));
+    expect(row.pairId).toBe(data.pairId);
+    expect(row.language).toBe("en");
+    await reopenStep(deps.db, id, "hook");
+    await chooseHook(deps.db, id, HOOKS[1].text);
+    expect((await dataOf(id)).footageId).toBe(clipId);
+  });
+
+  it("lets the editor find the best parts, and keeps the one you choose", async () => {
+    const id = await atClip();
+    await readyClip(id);
+    withFindMoments(moments());
+    await findBestParts(deps, id);
+    // The best-scored part comes first.
+    expect((await dataOf(id)).moments.map((moment) => moment.title)).toEqual(["The price story", "The opening"]);
+    await choosePart(deps.db, id, 0);
+    expect((await dataOf(id)).part).toEqual({ from: 6, to: 11 });
+    expect(await stepOf(id)).toBe("caption");
+    await reopenStep(deps.db, id, "part");
+    expect((await dataOf(id)).part).toBeNull();
+    expect(await stepOf(id)).toBe("part");
+  });
+
+  it("refuses to look for parts before the clip is read, in a short clip, or when nothing fits", async () => {
+    const id = await atClip();
+    const clipId = await attachClip(deps.db, id, { file: "00000000-0000-4000-8000-000000000002.mp4", originalName: "take.mp4", size: 10 });
+    await waitForJob(`footage:${clipId}`);
+    await expect(findBestParts(deps, id)).rejects.toThrow(/Wait until your clip is read/);
+    await expect(choosePart(deps.db, id, null)).rejects.toThrow(/Wait until your clip is read/);
+    await readyClip(id, 40);
+    await expect(findBestParts(deps, id)).rejects.toThrow(/already short/);
+    await readyClip(id, 120);
+    withFindMoments({ moments: [{ from: 0, to: 0, title: "Too short", hook: "", why: "", score: 5 }] });
+    await expect(findBestParts(deps, id)).rejects.toThrow(/didn't find a part/);
+    await expect(choosePart(deps.db, id, 3)).rejects.toThrow(/no longer there/);
+  });
+
+  it("starts again when a different clip is uploaded", async () => {
+    const id = await atClip();
+    await readyClip(id);
+    withFindMoments(moments());
+    await findBestParts(deps, id);
+    await choosePart(deps.db, id, 0);
+    const second = await readyClip(id);
+    const data = await dataOf(id);
+    expect(data.footageId).toBe(second);
+    expect(data.moments).toEqual([]);
+    expect(data.part).toBeNull();
+    expect(await stepOf(id)).toBe("part");
+  });
+
+  it("only takes a clip for a video you already have", async () => {
+    const id = await atBranch();
+    await expect(attachClip(deps.db, id, { file: "x.mp4", originalName: "x.mp4", size: 1 })).rejects.toThrow();
+    await chooseBranch(deps, id, "new");
+    await chooseHook(deps.db, id, HOOKS[0].text);
+    await expect(attachClip(deps.db, id, { file: "x.mp4", originalName: "x.mp4", size: 1 })).rejects.toThrow(/already have a video/);
+  });
+});
+
 describe("sending to publish", () => {
   it("makes one Instagram Reel post with the caption, cover title, cover picture and script", async () => {
     const id = await finishedNew();
@@ -318,10 +446,20 @@ describe("sending to publish", () => {
     expect(await stepOf(id)).toBe("done");
   });
 
-  it("sends an existing video with no script, to be uploaded on the post", async () => {
+  it("sends an existing video with no script, carrying its clip and the part kept", async () => {
     const id = await atBranch();
     await chooseBranch(deps, id, "existing");
     await chooseHook(deps.db, id, HOOKS[0].text);
+    const clipId = await readyClip(id);
+    (deps.writer as unknown as { findMoments: unknown }).findMoments = vi.fn(async () => ({
+      moments: [
+        { from: 0, to: 3, title: "The opening", hook: "", why: "", score: 4 },
+        { from: 6, to: 11, title: "The price story", hook: "", why: "", score: 9 },
+      ],
+    }));
+    await findBestParts(deps, id);
+    // The best part comes first.
+    await choosePart(deps.db, id, 0);
     await writeCaption(deps, id);
     await approveCaption(deps.db, id);
     await saveHashtags(deps.db, id, "bakery");
@@ -334,6 +472,13 @@ describe("sending to publish", () => {
     const [post] = (await getPieces(deps.db, ideaId)).filter((piece) => piece.platform === "reel");
     expect(post.current.content.script).toBeUndefined();
     expect(post.current.content.title).toBe("Stop losing orders");
+    expect(post.current.content.footage).toBe(clipId);
+    expect(post.current.content.window).toEqual({ from: 6, to: 11 });
+    // The post's video editor finds the clip, because the idea took the pair id the clip was filed under.
+    const [idea] = await deps.db.select().from(ideas).where(eq(ideas.id, ideaId));
+    expect(idea.pairId).toBe((await dataOf(id)).pairId);
+    const state = await videoState(deps.db, post.id, "reel", "en", post.current.content);
+    expect(state.clip?.id).toBe(clipId);
   });
 
   it("only after every step is finished", async () => {

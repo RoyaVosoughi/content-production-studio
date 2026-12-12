@@ -1,6 +1,7 @@
 import { addFootage } from "@/lib/content";
 import { getDb } from "@/lib/db/client";
 import { StudioError } from "@/lib/errors";
+import { attachClip } from "@/lib/reels";
 import { saveFootageStream } from "@/lib/video/footage";
 import { fromStudioPage } from "@/lib/video/serve";
 
@@ -14,15 +15,19 @@ export async function POST(request: Request) {
   if (!fromStudioPage(request)) return Response.json({ error: "Uploads only work from the studio." }, { status: 403 });
   const url = new URL(request.url);
   const pieceId = url.searchParams.get("pieceId") ?? "";
+  // A clip for a Reels tab item has no post yet, so it comes with the item.
+  const itemId = url.searchParams.get("itemId") ?? "";
   const version = Number(url.searchParams.get("version"));
   const name = decodeURIComponent(request.headers.get("x-file-name") ?? "");
   const size = Number(request.headers.get("content-length"));
-  if (!UUID.test(pieceId) || !Number.isInteger(version) || !request.body) {
+  const forItem = UUID.test(itemId);
+  if ((!forItem && (!UUID.test(pieceId) || !Number.isInteger(version))) || !request.body) {
     return Response.json({ error: "Reload the page and try again." }, { status: 400 });
   }
   try {
     const file = await saveFootageStream(request.body, name, size);
-    await addFootage(await getDb(), pieceId, version, { file, originalName: name, size });
+    if (forItem) await attachClip(await getDb(), itemId, { file, originalName: name, size });
+    else await addFootage(await getDb(), pieceId, version, { file, originalName: name, size });
     return Response.json({ ok: true });
   } catch (error) {
     if (!(error instanceof StudioError)) console.error(error);

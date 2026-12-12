@@ -1,9 +1,13 @@
+import { randomUUID } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
+import { readyClip } from "./content";
+import { cleanMoments, MOMENTS_MIN_CLIP } from "./video/edit";
+import { isRunning, startProcessing, type Transcriber } from "./video/footage";
 import { agentForPlatform } from "./agents/roster";
 import { recordOwnerFeedback, recordSignal } from "./agents/team";
 import { captionWithTags, parseHashtags } from "./carousel";
 import type { Db } from "./db/client";
-import { studioItems, templates } from "./db/schema";
+import { footage, studioItems, templates } from "./db/schema";
 import type { PieceContent, ReelData, ScriptPart } from "./db/schema";
 import { StudioError } from "./errors";
 import { cleanHooks, hookLimit } from "./hooks";
@@ -48,6 +52,11 @@ export const EMPTY_REEL: ReelData = {
   outro: false,
   briefDone: false,
   storyboardDone: false,
+  pairId: null,
+  footageId: null,
+  moments: [],
+  part: null,
+  partDone: false,
 };
 
 export const reelOf = (item: Pick<Item, "reel">): ReelData => ({ ...EMPTY_REEL, ...item.reel });
@@ -63,12 +72,17 @@ const ANSWERS: Partial<Record<ReelStep, Partial<ReelData>>> = {
   caption: { caption: null, captionApproved: false, hashtags: [], hashtagsDone: false },
   script: { script: null, scriptApproved: false },
   hook: { hook: null },
-  branch: { branch: null, hooks: [] },
+  // The pair id stays, so the clip you uploaded is still found; only the choice of the part is asked again.
+  part: { moments: [], part: null, partDone: false },
+  clip: { footageId: null, moments: [], part: null, partDone: false },
+  branch: { branch: null, hooks: [], footageId: null, moments: [], part: null, partDone: false },
 };
+// The clip and the part are not in this order: changing the hook or the script keeps the clip you uploaded.
 const ORDER: ReelStep[] = ["branch", "hook", "script", "caption", "hashtags", "titles", "cover", "brief", "storyboard"];
 
 /** What a step's answer clears, and every step after it. */
 function clearedFrom(step: ReelStep): Partial<ReelData> {
+  if (!ORDER.includes(step)) return ANSWERS[step] ?? {};
   return ORDER.slice(ORDER.indexOf(step)).reduce((all, id) => ({ ...all, ...ANSWERS[id] }), {} as Partial<ReelData>);
 }
 
@@ -414,8 +428,95 @@ export async function reopenReel(db: Db, id: string, step: ReelStep) {
   const data = reelOf(item);
   if (step === "topic") return db.update(studioItems).set({ goal: null, angle: null, reel: null, updatedAt: new Date() }).where(eq(studioItems.id, id));
   if (step === "angle") return db.update(studioItems).set({ angle: null, reel: null, updatedAt: new Date() }).where(eq(studioItems.id, id));
-  if (!ORDER.includes(step)) throw new StudioError("That step can't be opened again.");
+  if (!ORDER.includes(step) && !ANSWERS[step]) throw new StudioError("That step can't be opened again.");
   await save(db, id, { ...data, ...clearedFrom(step) });
+}
+
+const VIDEO_NEEDED = "Choose that you already have a video, and pick the hook, first.";
+
+/**
+ * Step (existing video): the clip you filmed, kept on this computer and read into phrases while you
+ * go on. The clip is filed under an idea pair id made now, which the post takes when it is made.
+ */
+export async function attachClip(db: Db, id: string, upload: { file: string; originalName: string; size: number }, transcribe?: Transcriber) {
+  const item = await openReel(db, id);
+  const data = needBranch(item);
+  if (data.branch !== "existing" || data.hook === null) throw new StudioError(VIDEO_NEEDED);
+  const pairId = data.pairId ?? randomUUID();
+  const [clip] = await db
+    .insert(footage)
+    .values({ pairId, language: item.language, file: upload.file, originalName: upload.originalName.slice(0, 200), size: upload.size, status: "processing", stage: "reading" })
+    .returning({ id: footage.id });
+  // A different clip has different phrases, so the part chosen from the old one no longer applies.
+  await save(db, id, { ...data, ...ANSWERS.clip, pairId, footageId: clip.id });
+  startProcessing(db, clip.id, transcribe);
+  return clip.id;
+}
+
+export type ReelClip = {
+  id: string;
+  originalName: string;
+  status: "processing" | "ready" | "failed";
+  stage: string | null;
+  progress: number | null;
+  error: string | null;
+  /** Reading stopped before it finished, probably because the studio restarted. */
+  stopped: boolean;
+  duration: number | null;
+  /** Where each phrase starts, in seconds, to show a part's time. */
+  starts: number[];
+};
+
+/** How the uploaded clip is doing, for showing on the page. */
+export async function clipView(db: Db, data: Pick<ReelData, "footageId">): Promise<ReelClip | null> {
+  if (!data.footageId) return null;
+  const [row] = await db.select().from(footage).where(eq(footage.id, data.footageId));
+  if (!row) return null;
+  return {
+    id: row.id,
+    originalName: row.originalName,
+    status: row.status,
+    stage: row.stage,
+    progress: row.progress,
+    error: row.error,
+    stopped: row.status === "processing" && !isRunning(`footage:${row.id}`),
+    duration: row.duration,
+    starts: (row.phrases ?? []).map((phrase) => phrase.start),
+  };
+}
+
+/** The clip, once it is read; null while it is still being read or if reading failed. */
+async function readClipOf(db: Db, data: ReelData) {
+  return data.footageId ? readyClip(db, data.footageId) : null;
+}
+
+/** Step (existing video): the editor looks through what is said and proposes the parts that stand alone. */
+export async function findBestParts({ db, writer }: StudioDeps, id: string) {
+  const item = await openReel(db, id);
+  const data = needBranch(item);
+  const clip = await readClipOf(db, data);
+  if (!clip) throw new StudioError("Wait until your clip is read, then look for its best parts.");
+  if (clip.duration < MOMENTS_MIN_CLIP) throw new StudioError("This clip is already short, so there is nothing to choose from. Use all of it.");
+  const proposal = await writer.findMoments(await writingContext(db, item.language as Language), {
+    title: data.hook ?? item.topic,
+    phrases: clip.phrases.map((phrase, number) => ({ number, start: phrase.start, end: phrase.end, text: phrase.text })),
+    duration: clip.duration,
+  });
+  const moments = cleanMoments(proposal.moments, clip.phrases);
+  if (moments.length === 0) throw new StudioError("The editor didn't find a part that works on its own. Try again, or use all of it.");
+  await save(db, id, { ...data, moments, part: null, partDone: false });
+}
+
+/** Step (existing video): the part you keep, or all of the clip when `index` is null. */
+export async function choosePart(db: Db, id: string, index: number | null) {
+  const item = await openReel(db, id);
+  const data = needBranch(item);
+  if (!data.footageId) throw new StudioError("Upload your video first.");
+  if (!(await readClipOf(db, data))) throw new StudioError("Wait until your clip is read first.");
+  if (index === null) return save(db, id, { ...data, part: null, partDone: true });
+  const moment = data.moments[index];
+  if (!moment) throw new StudioError("That part is no longer there. Reload and try again.");
+  await save(db, id, { ...data, part: { from: moment.from, to: moment.to }, partDone: true });
 }
 
 /** What goes to the publish queue: the caption with its hashtags, the cover title and picture, and the script. */
@@ -425,6 +526,7 @@ export function reelContent(item: Pick<Item, "reel">): PieceContent {
     body: captionWithTags(data.caption ?? "", data.hashtags),
     title: data.coverTitle ?? "",
     ...(data.script ? { script: data.script } : {}),
+    ...(data.branch === "existing" && data.footageId ? { footage: data.footageId, ...(data.part ? { window: data.part } : {}) } : {}),
     ...(data.cover ? { image: data.cover } : {}),
     ...(data.editBrief ? { editBrief: data.editBrief } : {}),
     ...(data.intro ? { intro: true } : {}),

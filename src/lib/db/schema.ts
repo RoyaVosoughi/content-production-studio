@@ -187,6 +187,12 @@ export type ReelData = {
   briefDone: boolean;
   /** A new video only: you looked at the shots and agreed to film them. */
   storyboardDone: boolean;
+  /** An existing video only: the idea's pair id (made when the clip is uploaded, used when the post is made), the clip, and the part kept. */
+  pairId: string | null;
+  footageId: string | null;
+  moments: Moment[];
+  part: { from: number; to: number } | null;
+  partDone: boolean;
 };
 
 /**
