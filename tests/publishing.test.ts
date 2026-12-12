@@ -19,7 +19,7 @@ import {
   type PublishDeps,
 } from "@/lib/content";
 import { StudioError } from "@/lib/errors";
-import { passingTeam } from "./fakes";
+import { approveScenarioVersion, editScenario, passingTeam, seedIdea } from "./fakes";
 import { contentProblem, slugify, uncheckedLinks, type Platform } from "@/lib/platforms";
 import { instagramPublisher, PROCESSING } from "@/lib/publishers/instagram";
 import { escapeForLinkedIn, linkedinPublisher } from "@/lib/publishers/linkedin";
@@ -28,22 +28,12 @@ import { PublishRejected, type Publisher } from "@/lib/publishers/types";
 import { websitePublisher } from "@/lib/publishers/website";
 import { buildSystemPrompt, createWriter } from "@/lib/ai/writer";
 import { hasPlaceholder } from "@/lib/scenario";
-import { approveScenario, decideIdea, generateIdeas, getSibling, saveScenarioEdit, writeScenario, type StudioDeps } from "@/lib/studio";
+import { getSibling, type StudioDeps } from "@/lib/studio";
 
 const ARTICLE: PieceContent = { title: "Headline", excerpt: "Summary", tags: ["ai"], body: "## Article" };
 
 function fakeWriter() {
   return {
-    generateIdeas: vi.fn(async () => [
-      { title: "The Tuesday Test!", hook: "H", angle: "A", whyNow: "N", pillar: "P", sourceUrls: [] },
-    ]),
-    adaptIdeas: vi.fn(async (_c: unknown, { ideas }: { ideas: { title: string }[] }) =>
-      ideas.map((idea) => ({ ...idea, title: "آزمون سه‌شنبه", hook: "H", angle: "A", whyNow: "N", pillar: "P" })),
-    ),
-    reviseIdea: vi.fn(),
-    writeScenario: vi.fn(async () => ({ title: "S", hook: "H", mainPoints: ["1"], angle: "A", example: "E", callToAction: "C" })),
-    adaptScenario: vi.fn(async (_c: unknown, { scenario }: { scenario: object }) => scenario),
-    reviseScenario: vi.fn(),
     writePiece: vi.fn(async (_c: { language: string }, { platform }: { platform: Platform }) =>
       platform === "website"
         ? ARTICLE
@@ -90,13 +80,7 @@ beforeEach(async () => {
     story_video: fakePublisher(),
   };
   slideImages = vi.fn<PublishDeps["slideImages"]>(async () => [Buffer.from("one"), Buffer.from("two")]);
-  const [idea] = await generateIdeas(deps, "en", "");
-  ideaId = idea.id;
-  await decideIdea(db, ideaId, "approved");
-  await writeScenario(deps, ideaId);
-  const sibling = await getSibling(db, idea);
-  await approveScenario(db, ideaId, 1);
-  await approveScenario(db, sibling!.id, 1);
+  ideaId = (await seedIdea(db, { title: "The Tuesday Test!", second: { language: "fa", title: "آزمون سه‌شنبه" } })).idea.id;
 });
 
 const publishDeps = () => ({ db, publishers, slideImages });
@@ -133,7 +117,7 @@ describe("creating content", () => {
 
   it("writes only the chosen language, which needs only its own approval", async () => {
     // Farsi has an unapproved edit, so it can't be written, but English can.
-    await saveScenarioEdit(db, await siblingId(), 1, { title: "S", hook: "H", mainPoints: ["1"], angle: "A", example: "E", callToAction: "C" });
+    await editScenario(db, await siblingId(), "S");
     await expect(createPieces(deps, ideaId, ["telegram"], BOTH)).rejects.toThrow("Approve the Farsi scenario");
     await expect(createPieces(deps, ideaId, ["telegram"], ["fa"])).rejects.toThrow("Approve the Farsi scenario");
     expect(writer.writePiece).not.toHaveBeenCalled();
@@ -370,9 +354,9 @@ describe("changing a post", () => {
 
   it("rewrites from the current scenario once it's approved again", async () => {
     const piece = await telegramPiece();
-    await saveScenarioEdit(db, ideaId, 1, { title: "New", hook: "H", mainPoints: ["1"], angle: "A", example: "E", callToAction: "C" });
+    await editScenario(db, ideaId, "New");
     await expect(rewritePieceFromScenario(deps, piece.id, 1)).rejects.toThrow("Approve the scenario");
-    await approveScenario(db, ideaId, 2);
+    await approveScenarioVersion(db, ideaId, 2);
     await rewritePieceFromScenario(deps, piece.id, 1);
     expect((await getPieces(db, ideaId))[0].current.scenarioVersion).toBe(2);
   });

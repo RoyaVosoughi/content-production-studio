@@ -25,8 +25,8 @@ import { StudioError } from "@/lib/errors";
 import { contentProblem, postedText, type Platform } from "@/lib/platforms";
 import { PUBLISHERS } from "@/lib/publishers";
 import { createWriter } from "@/lib/ai/writer";
-import { passingTeam } from "./fakes";
-import { approveScenario, decideIdea, generateIdeas, getScenario, writeScenario, type StudioDeps } from "@/lib/studio";
+import { passingTeam, seedIdea } from "./fakes";
+import { type StudioDeps } from "@/lib/studio";
 import {
   buildPhrases,
   captionChunks,
@@ -342,19 +342,12 @@ describe("videos Sam films", () => {
   beforeEach(async () => {
     db = await studioDb();
     const writer = {
-      generateIdeas: vi.fn(async () => [{ title: "Agents", hook: "H", angle: "A", whyNow: "N", pillar: "P", sourceUrls: [] }]),
-      adaptIdeas: vi.fn(async (_c: unknown, { ideas }: { ideas: object[] }) => ideas),
-      writeScenario: vi.fn(async () => ({ title: "S", hook: "H", mainPoints: ["1"], angle: "A", example: "E", callToAction: "C" })),
-      adaptScenario: vi.fn(async (_c: unknown, { scenario }: { scenario: object }) => scenario),
       writePiece: vi.fn(async () => ({ title: "Save five hours", script: [{ say: "Hi", show: "Close-up" }], body: "Caption #ai", tags: [] })),
       planEdit,
       ...passingTeam(),
     };
     deps = { db, writer: writer as unknown as StudioDeps["writer"], searcher: { search: async () => [{ title: "T", url: "https://e.com", content: "C", publishedDate: null }] } };
-    const [idea] = await generateIdeas(deps, "en", "");
-    await decideIdea(db, idea.id, "approved");
-    await writeScenario(deps, idea.id);
-    await approveScenario(db, idea.id, (await getScenario(db, idea.id))!.currentVersion);
+    const { idea } = await seedIdea(db, { title: "Agents" });
     await createPieces(deps, idea.id, ["reel", "youtube"], ["en"]);
     reel = (await getPieces(db, idea.id)).find((piece) => piece.platform === "reel")!;
     planEdit.mockReset();

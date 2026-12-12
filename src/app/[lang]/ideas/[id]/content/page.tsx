@@ -227,8 +227,8 @@ export default async function ContentPage({ params }: { params: Promise<{ lang: 
   );
   return (
     <>
-      <Link href={`/${lang}/ideas/${id}`} className="text-sm font-medium text-cobalt underline-offset-4 hover:underline">
-        {t.backToScenario}
+      <Link href={`/${lang}`} className="text-sm font-medium text-cobalt underline-offset-4 hover:underline">
+        {t.backToIdeas}
       </Link>
       {/* The map stays in view on every step, as on the scenario page, so you always see where this idea is. */}
       <IdeaMap db={db} ui={lang} t={t} languages={contentLanguages} view={view} idea={idea} sibling={sibling} here="content" />

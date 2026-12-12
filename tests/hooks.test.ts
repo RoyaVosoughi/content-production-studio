@@ -18,9 +18,9 @@ import { createWriter } from "@/lib/ai/writer";
 import { HookOptionsSchema } from "@/lib/ai/types";
 import type { Platform } from "@/lib/platforms";
 import { hookOverview, hookRecord, resultsOverview, saveResults } from "@/lib/results";
-import { approveScenario, decideIdea, generateIdeas, writeScenario, type StudioDeps } from "@/lib/studio";
+import { type StudioDeps } from "@/lib/studio";
 import { EXAMPLE_BRAND, studioDb } from "./fixtures/brand";
-import { passingTeam } from "./fakes";
+import { passingTeam, seedIdea } from "./fakes";
 
 const HOOKS: HookOption[] = [
   { kind: "question", text: "Why do clinics still book by phone?" },
@@ -152,10 +152,6 @@ describe("in the studio", () => {
   beforeEach(async () => {
     db = await studioDb();
     writer = {
-      generateIdeas: vi.fn(async () => [{ title: "Clinic booking", hook: "H", angle: "A", whyNow: "N", pillar: "P", sourceUrls: [] }]),
-      adaptIdeas: vi.fn(async (_c: unknown, { ideas: list }: { ideas: object[] }) => list),
-      writeScenario: vi.fn(async () => ({ title: "S", hook: "H", mainPoints: ["1"], angle: "A", example: "E", callToAction: "C" })),
-      adaptScenario: vi.fn(async (_c: unknown, { scenario }: { scenario: object }) => scenario),
       writePiece: vi.fn(async () => ({ body: "Some opening\n\nThe rest of the post.", hooks: HOOKS })),
       writeHooks: vi.fn(async () => [
         { kind: "story", text: "Last Monday a clinic owner missed 14 calls." },
@@ -165,11 +161,7 @@ describe("in the studio", () => {
       ...passingTeam(),
     };
     deps = { db, writer: writer as unknown as StudioDeps["writer"], searcher: { search: async () => [{ title: "T", url: "https://e.com", content: "C", publishedDate: null }] } };
-    const [idea] = await generateIdeas(deps, "en", "");
-    ideaId = idea.id;
-    await decideIdea(db, ideaId, "approved");
-    await writeScenario(deps, ideaId);
-    await approveScenario(db, ideaId, 1);
+    ideaId = (await seedIdea(db, { title: "Clinic booking" })).idea.id;
   });
 
   async function linkedInPost() {

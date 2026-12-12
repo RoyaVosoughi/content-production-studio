@@ -1,12 +1,10 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { studioDb } from "./fixtures/brand";
 import { createLocalDb, type Db } from "@/lib/db/client";
 import { agentSignals, ideas, pieces, pieceVersions, publications, studioItems } from "@/lib/db/schema";
 import { StudioError } from "@/lib/errors";
 import type { Platform } from "@/lib/platforms";
 import { parseNumbers, goalSummary, performanceBrief, pillarSummary, rankResults, responseRate, resultsOverview, saveResults } from "@/lib/results";
-import { generateIdeas, type StudioDeps } from "@/lib/studio";
-import { passingTeam } from "./fakes";
 
 describe("scoring", () => {
   it("weighs shares and follows above likes", () => {
@@ -139,29 +137,6 @@ describe("learning in new ideas", () => {
     expect(brief[0].title).toBe("فا Agents for clinics");
     expect(brief[0].results).toContain("LinkedIn (English): strong");
     expect(brief).toHaveLength(3);
-  });
-
-  it("records which past idea a new idea builds on, in both languages", async () => {
-    const strong = await threeLinkedInPosts();
-    const writer = {
-      generateIdeas: vi.fn(async () => [
-        { title: "Clinics, part two", hook: "H", angle: "A", whyNow: "N", pillar: "P", sourceUrls: [], buildsOn: 1 },
-        { title: "Fresh", hook: "H", angle: "A", whyNow: "N", pillar: "P", sourceUrls: [], buildsOn: 0 },
-      ]),
-      adaptIdeas: vi.fn(async (_c: unknown, { ideas: list }: { ideas: object[] }) => list),
-      ...passingTeam(),
-    };
-    const deps = {
-      db,
-      writer: writer as unknown as StudioDeps["writer"],
-      searcher: { search: async () => [{ title: "T", url: "https://e.com", content: "C", publishedDate: null }] },
-    };
-    const saved = await generateIdeas(deps, "en", "");
-    const input = writer.generateIdeas.mock.calls[0] as unknown as [unknown, { performance: { number: number; title: string }[] }];
-    expect(input[1].performance[0]).toMatchObject({ number: 1, title: "Agents for clinics" });
-    expect(saved.map((idea) => idea.buildsOn)).toEqual([strong.pairId, null]);
-    const twins = await db.query.ideas.findMany({ where: (idea, { eq }) => eq(idea.pairId, saved[0].pairId) });
-    expect(twins.every((idea) => idea.buildsOn === strong.pairId)).toBe(true);
   });
 
   it("sends no results when nothing could be compared", async () => {

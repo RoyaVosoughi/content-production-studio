@@ -327,24 +327,6 @@ export type WritingContext = {
 };
 
 export interface WritingModel {
-  generateIdeas(
-    context: WritingContext,
-    input: {
-      count: number;
-      focus: string;
-      /** Links {OWNER} pasted: the ones read (they lead the results) and the ones that couldn't be opened. */
-      shared?: { urls: string[]; failed: string[] };
-      results: SearchResult[];
-      pastTitles: string[];
-      today: string;
-      /** How the author's past ideas did once they were live, strongest first. */
-      performance?: { number: number; title: string; pillar: string; results: string }[];
-      /** What the numbers say overall: the best and weakest topic, channel and weekday. */
-      patterns?: string[];
-      feedback?: Feedback;
-    },
-  ): Promise<IdeaDraft[]>;
-  adaptIdeas(context: WritingContext, input: { ideas: IdeaText[] }): Promise<IdeaText[]>;
   /** The scout filters and analyses collected news, or redoes one item with your feedback. */
   analyseNews(
     context: WritingContext,
@@ -357,17 +339,6 @@ export interface WritingModel {
       revise?: { previous: unknown; request: string };
     },
   ): Promise<NewsAnalysis[]>;
-  reviseIdea(context: WritingContext, input: { idea: IdeaDraft; request: string }): Promise<IdeaDraft>;
-  adaptScenario(context: WritingContext, input: { scenario: ScenarioContent }): Promise<ScenarioContent>;
-  /** The scenario, and in the same request the writer's advice on which channels fit it. */
-  writeScenario(
-    context: WritingContext,
-    input: { idea: Omit<IdeaDraft, "sourceUrls">; sources: { title: string; url: string }[] },
-  ): Promise<ScenarioContent & { channels?: ChannelPickDraft[] }>;
-  reviseScenario(
-    context: WritingContext,
-    input: { scenario: ScenarioContent; request: string },
-  ): Promise<ScenarioContent>;
   writePiece(
     context: WritingContext,
     input: {

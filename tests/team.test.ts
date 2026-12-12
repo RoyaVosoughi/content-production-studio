@@ -1,30 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import { buildSystemPrompt, createWriter, type GenerateJson } from "@/lib/ai/writer";
-import type { IdeaDraft, WritingModel } from "@/lib/ai/types";
+import type { WritingModel } from "@/lib/ai/types";
 import { addLesson, GENERAL, getInstructions, getTeamSettings, recordSignal, saveInstructions, LEARN_AFTER, learnFromFeedback, lessonsFor, pendingFeedback, setManagerEnabled, teamOverview } from "@/lib/agents/team";
 import { EXAMPLE_BRAND as BRAND_SEED, studioDb } from "./fixtures/brand";
 import { defaultSkill, getSkill, resetSkill, saveSkill, SKILL_LENGTH } from "@/lib/agents/skills";
 import { createPieces, getPieces } from "@/lib/content";
 import { createLocalDb, type Db } from "@/lib/db/client";
-import { agentLessons, agentRuns, agentSignals } from "@/lib/db/schema";
-import {
-  approveScenario,
-  changeScenarioWithAi,
-  decideIdea,
-  generateIdeas,
-  getScenario,
-  getSibling,
-  requireIdea,
-  saveScenarioEdit,
-  writeScenario,
-  writingContext,
-  type StudioDeps,
-} from "@/lib/studio";
-import { passingTeam } from "./fakes";
+import { agentLessons, agentRuns, agentSignals, scenarios } from "@/lib/db/schema";
+import { getScenario, writingContext, type StudioDeps } from "@/lib/studio";
+import { passingTeam, seedIdea } from "./fakes";
+import { cleanChannelPicks } from "@/lib/channels";
 
-const idea = (title: string): IdeaDraft => ({ title, hook: "H", angle: "A", whyNow: "N", pillar: "P", sourceUrls: [] });
-const scenario = (title: string) => ({ title, hook: "H", mainPoints: ["1"], angle: "A", example: "E", callToAction: "C" });
 const review = (score: number, problems: string[] = []) => ({
   score,
   problems,
@@ -39,12 +26,6 @@ let deps: StudioDeps;
 
 function makeWriter(): { [K in keyof WritingModel]: ReturnType<typeof vi.fn> } {
   return {
-    generateIdeas: vi.fn(async () => [idea("One"), idea("Two")]),
-    adaptIdeas: vi.fn(async (_c: unknown, { ideas }: { ideas: object[] }) => ideas),
-    reviseIdea: vi.fn(async () => idea("Revised")),
-    writeScenario: vi.fn(async () => scenario("First")),
-    adaptScenario: vi.fn(async (_c: unknown, { scenario: source }: { scenario: object }) => source),
-    reviseScenario: vi.fn(async () => scenario("Changed")),
     writePiece: vi.fn(async () => ({ body: "A Telegram note" })),
     writeHooks: vi.fn(),
     revisePiece: vi.fn(),
@@ -76,29 +57,11 @@ beforeEach(async () => {
   };
 });
 
-async function approvedIdea() {
-  const [first] = await generateIdeas(deps, "en", "");
-  await decideIdea(db, first.id, "approved");
-  return first;
-}
-
 async function scenarioReady() {
-  const { id } = await approvedIdea();
-  await writeScenario(deps, id);
-  await approveScenario(db, id, 1);
-  return id;
+  return (await seedIdea(db)).idea.id;
 }
 
 describe("the manager", () => {
-  it("leaves ideas and scenarios to you, so they cost no review", async () => {
-    const { id } = await approvedIdea();
-    await writeScenario(deps, id);
-    expect(writer.generateIdeas).toHaveBeenCalledTimes(1);
-    expect(writer.writeScenario).toHaveBeenCalledTimes(1);
-    expect(writer.reviewPiece).not.toHaveBeenCalled();
-    expect(await db.select().from(agentRuns)).toHaveLength(0);
-  });
-
   it("sends a weak post back once, with its reasons, and keeps the rewrite", async () => {
     writer.reviewPiece.mockResolvedValueOnce(review(4, ["The hook is generic"]));
     writer.writePiece.mockResolvedValueOnce({ body: "First" }).mockResolvedValueOnce({ body: "Second" });
@@ -185,24 +148,9 @@ describe("channel advice", () => {
     { platform: "website", score: 9, recommended: false, angle: "Deep dive", brief: "Explain it fully." },
   ];
 
-  it("saves the scenario writer's channel picks with the scenario, cleaned, for both languages", async () => {
-    writer.writeScenario.mockResolvedValueOnce({ ...scenario("First"), channels: advice });
-    const { id } = await approvedIdea();
-    await writeScenario(deps, id);
-    const own = (await getScenario(db, id))!;
-    expect(own.current.content).toEqual(scenario("First"));
-    expect(own.channels!.map((pick) => [pick.platform, pick.score, pick.recommended])).toEqual([
-      ["linkedin", 5, true],
-      ["telegram", 4, true],
-      ["website", 5, false],
-    ]);
-    const sibling = (await getSibling(db, await requireIdea(db, id)))!;
-    expect((await getScenario(db, sibling.id))!.channels).toEqual(own.channels);
-  });
-
   it("gives each channel's writer its brief", async () => {
-    writer.writeScenario.mockResolvedValueOnce({ ...scenario("First"), channels: advice });
     const id = await scenarioReady();
+    await db.update(scenarios).set({ channels: cleanChannelPicks(advice as Parameters<typeof cleanChannelPicks>[0]) }).where(eq(scenarios.ideaId, id));
     await createPieces(deps, id, ["linkedin", "telegram"], ["en"]);
     const briefs = writer.writePiece.mock.calls.map((call) => [call[1].platform, call[1].channel?.brief]);
     expect(briefs).toEqual(
@@ -222,31 +170,6 @@ describe("channel advice", () => {
 });
 
 describe("learning", () => {
-  it("records Sam's decisions, requests and edits for the agent that did the work", async () => {
-    const [first, second] = await generateIdeas(deps, "en", "");
-    await decideIdea(db, first.id, "approved");
-    await decideIdea(db, second.id, "rejected");
-    await writeScenario(deps, first.id);
-    await saveScenarioEdit(db, first.id, 1, scenario("Sam's title"));
-    await changeScenarioWithAi(deps, first.id, 2, "Make the hook warmer");
-    const sibling = await getSibling(db, first);
-    await saveScenarioEdit(db, sibling!.id, 1, scenario("Her Farsi title"));
-
-    const signals = await db.select().from(agentSignals);
-    const kinds = signals.map((signal) => `${signal.agent}:${signal.kind}`);
-    expect(kinds).toEqual(
-      expect.arrayContaining(["scout:approved", "scout:rejected", "storyteller:edit", "storyteller:ai-change"]),
-    );
-    expect(signals.find((signal) => signal.kind === "edit" && signal.agent === "storyteller")!.detail).toContain("Sam's title");
-  });
-
-  it("an edit that changes nothing teaches nothing", async () => {
-    const { id } = await approvedIdea();
-    await writeScenario(deps, id);
-    await saveScenarioEdit(db, id, 1, scenario("First"));
-    expect(await db.select().from(agentSignals).where(eq(agentSignals.kind, "edit"))).toHaveLength(0);
-  });
-
   it("waits for enough feedback, then rewrites only the coach's lessons for agents with feedback", async () => {
     await addLesson(db, "scout", "Never suggest crypto topics", "both");
     await db.insert(agentLessons).values([
@@ -318,7 +241,6 @@ describe("learning", () => {
     const telegram = overview.agents.find((agent) => agent.id === "telegram")!;
     expect(telegram).toMatchObject({ checked: 1, averageScore: 5, sentBack: 1 });
     expect(telegram.recent[0].problems).toEqual(["Weak example"]);
-    expect(overview.agents.find((agent) => agent.id === "scout")!.approvals).toBe(1);
   });
 });
 
@@ -399,7 +321,7 @@ describe("each agent's Skill", () => {
       return { score: 8, problems: [], instructions: "", noteEn: "", noteFa: "" };
     }) as GenerateJson;
     const context = await writingContext(db, "en");
-    const input = { content: { body: "Post" }, scenario: scenario("S"), sources: [] };
+    const input = { content: { body: "Post" }, scenario: { title: "S", hook: "H", mainPoints: ["1"], angle: "A", example: "E", callToAction: "C" }, sources: [] };
 
     await createWriter(generate).reviewPiece(context, { platform: "linkedin", ...input });
     expect(calls[0].prompt).toContain("<writer_instructions>");

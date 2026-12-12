@@ -1,21 +1,15 @@
-import { desc, eq } from "drizzle-orm";
 import Link from "next/link";
 import type { CSSProperties } from "react";
-import { IdeaRow, ProposedIdeaCard } from "@/components/idea-card";
 import { ScoutProgress } from "@/components/scout-progress";
 import { StudioMap } from "@/components/studio-map";
 import { scoutProgressText } from "@/lib/i18n";
 import { currentScoutJob } from "@/lib/scout-job";
 import { AGENTS } from "@/lib/agents/roster";
-import { latestVerdicts } from "@/lib/agents/team";
 import type { Db } from "@/lib/db/client";
-import { ideas, scoutRuns } from "@/lib/db/schema";
 import type { Strings } from "@/lib/i18n";
 import { languageName, textDirection, type Language, type UiLanguage } from "@/lib/language";
-import { loadMap, WRITERS, type MapData, type MapNodeId, type MapPiece, type MapScenario } from "@/lib/map";
+import { loadMap, WRITERS, type MapData, type MapNodeId, type MapPiece } from "@/lib/map";
 import { platformLabel } from "@/lib/platforms";
-import { ScoutLookNote } from "@/components/scout-look";
-import { closestPublished, ideaTopic, publishedIdeas } from "@/lib/duplicate";
 import { upcomingPosts } from "@/lib/schedule";
 import { scheduleLabel } from "@/lib/schedule-time";
 import { readyPage } from "@/lib/view";
@@ -130,15 +124,16 @@ async function AgentWork({
   view: Language;
   t: Strings;
 }) {
-  if (id === "scout") {
+  if (id === "scout") return <ScoutWork ui={ui} t={t} />;
+  if (id === "storyteller") {
     return (
-      <>
-        <ScoutProgress initial={currentScoutJob()} text={scoutProgressText(t)} />
-        <ScoutWork db={db} ui={ui} view={view} t={t} />
-      </>
+      <p className="text-ink-soft">
+        <Link href={`/${ui}`} className="text-cobalt underline underline-offset-2">
+          {t.backToIdeas}
+        </Link>
+      </p>
     );
   }
-  if (id === "storyteller") return <ScenarioList rows={[...map.main, ...map.second]} ui={ui} t={t} />;
   if (id === "manager" || id === "coach") {
     return (
       <p className="text-ink-soft">
@@ -154,85 +149,17 @@ async function AgentWork({
   return <PieceList rows={own} ui={ui} t={t} withVideo={id === "editor" || id === "scriptwriter"} />;
 }
 
-/** The idea scout's card: ask for new ideas, then approve the one worth making. */
-async function ScoutWork({ db, ui, view, t }: { db: Db; ui: UiLanguage; view: Language; t: Strings }) {
-  const rows = await db.select().from(ideas).where(eq(ideas.language, view)).orderBy(desc(ideas.createdAt));
-  // A new idea can build on a past one that did well once live; show which, in this language.
-  const titleByPair = new Map(rows.map((idea) => [idea.pairId, idea.title]));
-  const proposed = rows.filter((idea) => idea.status === "proposed");
-  const approved = rows.filter((idea) => idea.status === "approved");
-  const rejected = rows.filter((idea) => idea.status === "rejected");
-  const verdicts = await latestVerdicts(db, proposed.map((idea) => idea.pairId));
-  const published = proposed.length ? await publishedIdeas(db, view) : [];
-  const [lastRun] = await db.select().from(scoutRuns).where(eq(scoutRuns.language, view)).orderBy(desc(scoutRuns.createdAt)).limit(1);
+/** The scout's card: the news it collects is read and sent to the tabs on the Scout page. */
+function ScoutWork({ ui, t }: { ui: UiLanguage; t: Strings }) {
   return (
     <>
-      <h3 className="font-display text-xl font-semibold">
-        {t.waiting} <span className="label">({proposed.length})</span>
-      </h3>
-      {lastRun && <ScoutLookNote looked={lastRun.looked} at={lastRun.createdAt} ui={ui} t={t} />}
-      {proposed.length === 0 ? (
-        <p className="mt-3 text-ink-soft">{t.noIdeas}</p>
-      ) : (
-        <div className="mt-4 space-y-4">
-          {proposed.map((idea) => (
-            <ProposedIdeaCard
-              key={idea.id}
-              idea={{ ...idea, buildsOnTitle: idea.buildsOn ? titleByPair.get(idea.buildsOn) : null }}
-              ui={ui}
-              language={view}
-              verdict={verdicts.get(idea.pairId)}
-              repeats={closestPublished(ideaTopic(idea), published)}
-              t={t}
-            />
-          ))}
-        </div>
-      )}
-
-      {approved.length > 0 && (
-        <section className="mt-10">
-          <h3 className="font-display text-xl font-semibold">
-            {t.approvedIdeas} <span className="label">({approved.length})</span>
-          </h3>
-          <p className="mt-1 text-sm text-ink-soft">{t.approvedIdeasHint}</p>
-          <div className="mt-2">
-            {approved.map((idea) => (
-              <IdeaRow key={idea.id} href={`/${ui}/ideas/${idea.id}`} title={idea.title} status={t.inProgress} />
-            ))}
-          </div>
-        </section>
-      )}
-
-      {rejected.length > 0 && (
-        <details className="mt-8">
-          <summary className="cursor-pointer font-display text-lg font-semibold">
-            {t.rejected} <span className="label">({rejected.length})</span>
-          </summary>
-          <div className="mt-2">
-            {rejected.map((idea) => (
-              <IdeaRow key={idea.id} title={idea.title} status={t.rejected} />
-            ))}
-          </div>
-        </details>
-      )}
+      <ScoutProgress initial={currentScoutJob()} text={scoutProgressText(t)} />
+      <p className="text-ink-soft">
+        <Link href={`/${ui}/scout`} className="text-cobalt underline underline-offset-2">
+          {t.newsLink}
+        </Link>
+      </p>
     </>
-  );
-}
-
-function ScenarioList({ rows, ui, t }: { rows: MapScenario[]; ui: UiLanguage; t: Strings }) {
-  if (rows.length === 0) return <p className="text-ink-soft">{t.mapEmpty}</p>;
-  const label = { none: t.noScenarioYet, review: t.scenarioInReview, approved: t.scenarioApproved };
-  return (
-    <div>
-      {rows.map(({ idea, state }) => (
-        <IdeaRow
-          key={idea.id}
-          href={`/${ui}/ideas/${idea.id}`}
-          title={idea.title}
-          status={`${languageName(idea.language, ui)} · ${label[state]}`}
-        />
-      ))}
-    </div>
   );
 }
 

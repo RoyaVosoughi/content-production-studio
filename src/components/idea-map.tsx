@@ -4,7 +4,7 @@ import type { Language, UiLanguage } from "@/lib/language";
 import { loadMap, WRITERS, type MapNodeId } from "@/lib/map";
 import { StudioMap } from "./studio-map";
 
-/** One idea's journey through the team, shown at the top of its scenario and content pages. */
+/** One idea's journey through the team, shown at the top of its post page. */
 export async function IdeaMap({
   db,
   ui,
@@ -12,7 +12,6 @@ export async function IdeaMap({
   languages,
   view,
   idea,
-  here,
 }: {
   db: Db;
   ui: UiLanguage;
@@ -22,13 +21,13 @@ export async function IdeaMap({
   idea: { id: string; pairId: string; language: Language };
   /** The same idea in the other language. Not used by the map any more; kept so callers need no change. */
   sibling?: { id: string; language: Language } | null;
-  here: "scenario" | "content";
+  here?: "content";
 }) {
   const map = await loadMap(db, languages, view, idea.pairId);
   const content = `/${ui}/ideas/${idea.id}/content`;
   const hrefs: Partial<Record<MapNodeId, string>> = {
     scout: `/${ui}/map?agent=scout`,
-    storyteller: `/${ui}/ideas/${idea.id}`,
+    storyteller: `/${ui}/map?agent=storyteller`,
     // Each writer jumps to its own post on the page, so it isn't lost below the others.
     ...Object.fromEntries(
       [...WRITERS, "editor", "live"].map((id) => {
@@ -41,10 +40,7 @@ export async function IdeaMap({
     manager: `/${ui}/team/manager`,
     coach: `/${ui}/team/coach`,
   };
-  const selected: MapNodeId[] =
-    here === "scenario"
-      ? ["storyteller"]
-      : [...WRITERS, "editor"];
+  const selected: MapNodeId[] = [...WRITERS, "editor"];
   return (
     <div className="map-wide mt-4">
       <p className="label text-center">{t.mapIdeaHint}</p>
