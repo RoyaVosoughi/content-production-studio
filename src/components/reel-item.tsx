@@ -13,6 +13,7 @@ import {
   reelHooksAction,
   approveStoryboardAction,
   chooseReelFlashbackAction,
+  makeShotPictureAction,
   chooseReelPartAction,
   findReelFlashbacksAction,
   findReelPartsAction,
@@ -59,7 +60,10 @@ export function ReelItem({
   profile,
   ideaId,
   clip,
+  openers,
 }: {
+  /** Approved library clips to open or close with. */
+  openers: { id: string; kind: "intro" | "outro"; name: string }[];
   /** The clip uploaded for an existing video, and how reading it is going. */
   clip: ReelClip | null;
   item: Item;
@@ -140,7 +144,7 @@ export function ReelItem({
     brief: (
       <>
         {data.editBrief ? <p dir="auto" className="whitespace-pre-line">{data.editBrief}</p> : <p className="text-ink-soft">{r.briefNone}</p>}
-        <p className="mt-1 text-ink-soft">{[data.intro && r.briefIntro, data.outro && r.briefOutro].filter(Boolean).join(" · ") || r.briefNoCards}</p>
+        <p className="mt-1 text-ink-soft">{[data.intro && r.briefIntro, data.outro && r.briefOutro, data.introClip && r.briefIntroClipDone, data.outroClip && r.briefOutroClipDone].filter(Boolean).join(" · ") || r.briefNoCards}</p>
       </>
     ),
     storyboard: <p className="text-ink-soft">{r.storyboardDone.replace("{count}", number(data.script?.length ?? 0))}</p>,
@@ -553,6 +557,27 @@ export function ReelItem({
               <input type="checkbox" name="outro" defaultChecked={data.outro} />
               {r.briefOutro}
             </label>
+            {(["intro", "outro"] as const).map((kind) => (
+              <label key={kind} className="mt-3 block">
+                <span className="label mb-1 block">{kind === "intro" ? r.briefIntroClip : r.briefOutroClip}</span>
+                <select name={kind === "intro" ? "introClip" : "outroClip"} className="field w-auto" defaultValue={(kind === "intro" ? data.introClip : data.outroClip) ?? ""}>
+                  <option value="">{r.briefNoClip}</option>
+                  {openers.filter((opener) => opener.kind === kind).map((opener) => (
+                    <option key={opener.id} value={opener.id}>
+                      {opener.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ))}
+            {openers.length === 0 && (
+              <p className="mt-1 text-xs text-ink-soft">
+                {r.briefNoClipsYet}{" "}
+                <Link href={`/${lang}/templates`} className="underline underline-offset-2 hover:text-cobalt">
+                  {r.coverOpen}
+                </Link>
+              </p>
+            )}
             <div className="mt-3">
               <SubmitButton pendingLabel={x.working} className="btn-primary">
                 {r.briefSave}
@@ -564,26 +589,52 @@ export function ReelItem({
         const shots = data.script ?? [];
         const total = shots.reduce((sum, part) => sum + partSeconds(part.say), 0);
         return (
-          <ActionForm action={approveStoryboardAction}>
-            {hidden}
+          <>
             <p className="mb-2 text-ink-soft">{r.storyboardAsk.replace("{seconds}", number(total))}</p>
             <ol className="grid gap-3 sm:grid-cols-2" data-storyboard>
-              {shots.map((part, index) => (
-                <li key={index} className="rounded-lg border border-mist p-3" data-shot={index + 1}>
-                  <p className="label">
-                    {r.storyboardShot.replace("{n}", number(index + 1))} · {r.storyboardSeconds.replace("{seconds}", number(partSeconds(part.say)))}
-                  </p>
-                  <p className="mt-1 font-medium" dir={dir}>{part.say}</p>
-                  <p className="mt-1 text-ink-soft" dir={dir}>{part.show || r.storyboardNoShow}</p>
-                </li>
-              ))}
+              {shots.map((part, index) => {
+                const picture = data.shotPictures[index];
+                return (
+                  <li key={index} className="rounded-lg border border-mist p-3" data-shot={index + 1}>
+                    <p className="label">
+                      {r.storyboardShot.replace("{n}", number(index + 1))} · {r.storyboardSeconds.replace("{seconds}", number(partSeconds(part.say)))}
+                    </p>
+                    <p className="mt-1 font-medium" dir={dir}>{part.say}</p>
+                    <p className="mt-1 text-ink-soft" dir={dir}>{part.show || r.storyboardNoShow}</p>
+                    {picture && (
+                      <div className="mt-2 max-w-[9rem]" data-shot-picture>
+                        <ImageFrame image={picture} language={language} brand={brand} title={part.show || part.say} />
+                      </div>
+                    )}
+                    <ActionForm action={makeShotPictureAction} className="mt-2 space-y-2">
+                      {hidden}
+                      <input type="hidden" name="shot" value={index} />
+                      <div className="flex flex-wrap gap-2">
+                        <SubmitButton name="mode" value="card" pendingLabel={x.working}>
+                          {r.shotCard}
+                        </SubmitButton>
+                        <SubmitButton name="mode" value="ai" pendingLabel={x.working}>
+                          {r.shotAi}
+                        </SubmitButton>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <input type="file" name="photo" accept="image/jpeg,image/png,image/webp" aria-label={r.shotPhoto} className="max-w-full text-xs" />
+                        <SubmitButton name="mode" value="photo" pendingLabel={x.working}>
+                          {r.shotPhoto}
+                        </SubmitButton>
+                      </div>
+                    </ActionForm>
+                  </li>
+                );
+              })}
             </ol>
-            <div className="mt-3">
+            <ActionForm action={approveStoryboardAction} className="mt-3">
+              {hidden}
               <SubmitButton pendingLabel={x.working} className="btn-primary">
                 {r.storyboardApprove}
               </SubmitButton>
-            </div>
-          </ActionForm>
+            </ActionForm>
+          </>
         );
       }
       case "publish":

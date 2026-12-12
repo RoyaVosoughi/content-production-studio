@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
 import { readyClip } from "./content";
+import { approvedLibraryClip } from "./library-clips";
 import { cleanMoments, FLASHBACK_MOMENT, MOMENTS_MIN_CLIP } from "./video/edit";
 import { isRunning, startProcessing, type Transcriber } from "./video/footage";
 import { agentForPlatform } from "./agents/roster";
@@ -60,6 +61,9 @@ export const EMPTY_REEL: ReelData = {
   flashbacks: [],
   flashback: null,
   flashbackDone: false,
+  introClip: null,
+  outroClip: null,
+  shotPictures: [],
 };
 
 export const reelOf = (item: Pick<Item, "reel">): ReelData => ({ ...EMPTY_REEL, ...item.reel });
@@ -73,7 +77,7 @@ const ANSWERS: Partial<Record<ReelStep, Partial<ReelData>>> = {
   titles: { coverTitle: null, cover: null, styleName: "", coverDone: false },
   hashtags: { hashtagsDone: false },
   caption: { caption: null, captionApproved: false, hashtags: [], hashtagsDone: false },
-  script: { script: null, scriptApproved: false },
+  script: { script: null, scriptApproved: false, shotPictures: [] },
   hook: { hook: null },
   // The pair id stays, so the clip you uploaded is still found; only the choice of the part is asked again.
   part: { moments: [], part: null, partDone: false },
@@ -407,12 +411,15 @@ export async function makeCover(db: Db, id: string, templateId: string | null, p
 export const BRIEF_LIMIT = 1500;
 
 /** Step 11: what goes beside what, and whether the video opens and closes with a card. The brief may stay empty. */
-export async function saveBrief(db: Db, id: string, brief: string, intro: boolean, outro: boolean) {
+export async function saveBrief(db: Db, id: string, brief: string, intro: boolean, outro: boolean, clips: { intro?: string; outro?: string } = {}) {
   const item = await openReel(db, id);
   const data = needBranch(item);
   if (!data.coverDone) throw new StudioError("Make the cover first.");
   const editBrief = clip(brief, BRIEF_LIMIT);
-  await save(db, id, { ...data, editBrief, intro, outro, briefDone: true, storyboardDone: false });
+  // A clip from the library has to be approved, and it is the only thing that can open or close the video.
+  const introClip = clips.intro ? (await approvedLibraryClip(db, clips.intro, "intro")).id : null;
+  const outroClip = clips.outro ? (await approvedLibraryClip(db, clips.outro, "outro")).id : null;
+  await save(db, id, { ...data, editBrief, intro, outro, introClip, outroClip, briefDone: true, storyboardDone: false });
 }
 
 /** Seconds a part takes to say, at a calm pace, never shorter than a moment. */
@@ -425,6 +432,44 @@ export async function approveStoryboard(db: Db, id: string) {
   if (data.branch !== "new" || !data.script || !data.scriptApproved) throw new StudioError("A script has to be approved first.");
   if (!data.briefDone) throw new StudioError("Write the edit brief first.");
   await save(db, id, { ...data, storyboardDone: true });
+}
+
+const SHOT_MODES = ["card", "photo", "ai"] as const;
+export type ShotMode = (typeof SHOT_MODES)[number];
+
+/**
+ * A picture for one shot, to see what to film: a card drawn in the cover's look from what the shot
+ * shows, your own photo, or a picture an image model makes from the shot's description.
+ */
+export async function makeShotPicture(
+  db: Db,
+  id: string,
+  index: number,
+  mode: string,
+  options: { photo?: string; generate?: (prompt: string) => Promise<string> } = {},
+) {
+  const item = await openReel(db, id);
+  const data = needBranch(item);
+  const part = data.script?.[index];
+  if (data.branch !== "new" || !data.script || !data.scriptApproved || !part) throw new StudioError("That shot is no longer there. Reload and try again.");
+  if (!(SHOT_MODES as readonly string[]).includes(mode)) throw new StudioError("Choose how to make the picture.");
+  const showing = part.show || part.say;
+  const base = { kind: "cover" as const, size: TEMPLATE_SIZE.reels_cover, text: "", items: [], look: data.cover?.look };
+  let picture;
+  if (mode === "card") picture = cleanImage({ ...base, heading: showing });
+  else if (mode === "photo") {
+    if (!options.photo) throw new StudioError("Choose a photo first.");
+    picture = cleanImage({ ...base, heading: showing, photo: options.photo });
+  } else {
+    if (!options.generate) throw new StudioError("Picture making isn't set up.");
+    const photo = await options.generate(
+      `A still picture for one shot of a vertical 9:16 video. The camera shows: ${showing}. The person says: "${part.say}". Natural, clean, well lit, no text, no logos, no watermarks.`,
+    );
+    picture = cleanImage({ ...base, heading: "", photo });
+  }
+  if (!picture) throw new StudioError("The picture couldn't be made. Try again.");
+  const shotPictures = Array.from({ length: data.script.length }, (_, shot) => (shot === index ? picture : (data.shotPictures[shot] ?? null)));
+  await save(db, id, { ...data, shotPictures });
 }
 
 /** Opens an earlier step again. Whatever was built on its answer is done again too. */
@@ -566,5 +611,7 @@ export function reelContent(item: Pick<Item, "reel">): PieceContent {
     ...(data.editBrief ? { editBrief: data.editBrief } : {}),
     ...(data.intro ? { intro: true } : {}),
     ...(data.outro ? { outro: true } : {}),
+    ...(data.introClip ? { introClip: data.introClip } : {}),
+    ...(data.outroClip ? { outroClip: data.outroClip } : {}),
   };
 }

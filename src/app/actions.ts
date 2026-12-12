@@ -14,6 +14,8 @@ import { savePhoto } from "@/lib/media";
 import * as news from "@/lib/news";
 import * as carousel from "@/lib/carousel";
 import * as reels from "@/lib/reels";
+import * as libraryClips from "@/lib/library-clips";
+import { generatePicture } from "@/lib/ai/image";
 import * as pipeline from "@/lib/pipeline";
 import * as library from "@/lib/template-library";
 import { CAROUSEL_STEPS, isBuiltTab, POST_STEPS, REEL_STEPS, type BuiltTab } from "@/lib/pipeline-steps";
@@ -327,6 +329,18 @@ export async function useTemplateAction(_: ActionState, form: FormData) {
 }
 
 /** The template library: a new template from a name, a type and a few samples. */
+export async function approveLibraryClipAction(_: ActionState, form: FormData) {
+  return perform(async () => {
+    await libraryClips.approveLibraryClip(await getDb(), text(form, "clipId"), text(form, "approved") === "yes");
+  });
+}
+
+export async function deleteLibraryClipAction(_: ActionState, form: FormData) {
+  return perform(async () => {
+    await libraryClips.deleteLibraryClip(await getDb(), text(form, "clipId"));
+  });
+}
+
 export async function createTemplateAction(_: ActionState, form: FormData) {
   return perform(async () => {
     const files = form.getAll("samples").filter((file): file is File => file instanceof File && file.size > 0);
@@ -610,7 +624,19 @@ export async function makeReelCoverAction(_: ActionState, form: FormData) {
 
 export async function saveReelBriefAction(_: ActionState, form: FormData) {
   return perform(async () => {
-    await reels.saveBrief(await getDb(), text(form, "itemId"), text(form, "brief"), form.get("intro") === "on", form.get("outro") === "on");
+    await reels.saveBrief(await getDb(), text(form, "itemId"), text(form, "brief"), form.get("intro") === "on", form.get("outro") === "on", {
+      intro: text(form, "introClip") || undefined,
+      outro: text(form, "outroClip") || undefined,
+    });
+  });
+}
+
+export async function makeShotPictureAction(_: ActionState, form: FormData) {
+  return perform(async () => {
+    const mode = text(form, "mode");
+    const file = form.get("photo");
+    const photo = mode === "photo" && file instanceof File && file.size > 0 ? await savePhoto(file) : undefined;
+    await reels.makeShotPicture(await getDb(), text(form, "itemId"), Number(text(form, "shot")), mode, { photo, generate: generatePicture });
   });
 }
 

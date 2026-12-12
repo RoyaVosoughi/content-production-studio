@@ -197,6 +197,11 @@ export type ReelData = {
   flashbacks: Moment[];
   flashback: { from: number; to: number } | null;
   flashbackDone: boolean;
+  /** A picture for each shot of a new video, by shot number: a drawn card, your photo, or one an image model made. */
+  shotPictures: (PostImage | null)[];
+  /** Approved library clips to open and close with, by id. */
+  introClip: string | null;
+  outroClip: string | null;
 };
 
 /**
@@ -269,6 +274,9 @@ export type PieceContent = {
   /** Reels only: you asked for an opening card with the title, and for a closing card. */
   intro?: boolean;
   outro?: boolean;
+  /** Reels only: library clips (ids) played before and after the video. */
+  introClip?: string;
+  outroClip?: string;
   /** Reels only: the line of the clip played first as a hook, by phrase numbers. */
   flashback?: { from: number; to: number };
   /** Video only: the id of the uploaded clip. */
@@ -431,6 +439,24 @@ export const templates = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [unique("templates_type_name").on(t.type, t.name)],
+);
+
+/** A short clip kept in the library to open or close your videos with, such as an animated logo. */
+export const libraryClips = pgTable(
+  "library_clips",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    kind: text("kind").$type<"intro" | "outro">().notNull(),
+    name: text("name").notNull(),
+    /** The file's name in the footage folder. */
+    file: text("file").notNull(),
+    duration: real("duration").notNull(),
+    width: integer("width").notNull(),
+    height: integer("height").notNull(),
+    approved: boolean("approved").notNull().default(false),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique("library_clips_kind_name").on(t.kind, t.name)],
 );
 
 /** One post: one platform, for one language version of an idea. */
@@ -925,6 +951,18 @@ CREATE TABLE IF NOT EXISTS templates (
   approved boolean NOT NULL DEFAULT false,
   created_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT templates_type_name UNIQUE (type, name)
+);
+CREATE TABLE IF NOT EXISTS library_clips (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  kind text NOT NULL,
+  name text NOT NULL,
+  file text NOT NULL,
+  duration real NOT NULL,
+  width integer NOT NULL,
+  height integer NOT NULL,
+  approved boolean NOT NULL DEFAULT false,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT library_clips_kind_name UNIQUE (kind, name)
 );
 CREATE TABLE IF NOT EXISTS ai_usage (
   day text NOT NULL,

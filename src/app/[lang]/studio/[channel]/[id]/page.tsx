@@ -30,6 +30,7 @@ import { textDirection, uiLocale } from "@/lib/language";
 import { itemContent } from "@/lib/pipeline";
 import { currentStep, GOALS, isBuiltTab, NO_IMAGE, platformOf, POST_STEPS, stepsFor, type PostStep } from "@/lib/pipeline-steps";
 import { IMAGE_KINDS, suggestImage } from "@/lib/post-image";
+import { listLibraryClips } from "@/lib/library-clips";
 import { clipView, reelOf } from "@/lib/reels";
 import { slideBrand } from "@/lib/slides";
 import { listTemplates } from "@/lib/template-library";
@@ -59,7 +60,8 @@ export default async function ItemPage({ params }: { params: Promise<{ lang: str
   if (channel === "reels") {
     const library = await listTemplates(db, { type: "reels_cover", approvedOnly: true });
     const clip = await clipView(db, reelOf(item));
-    return <ReelItem item={item} lang={lang} t={t} library={library} profile={profile} ideaId={piece?.ideaId ?? null} clip={clip} />;
+    const openers = (await listLibraryClips(db, { approvedOnly: true })).map(({ id, kind, name }) => ({ id, kind, name }));
+    return <ReelItem item={item} lang={lang} t={t} library={library} profile={profile} ideaId={piece?.ideaId ?? null} clip={clip} openers={openers} />;
   }
 
   const x = t.tabs;

@@ -1,6 +1,8 @@
 import { createTemplateAction } from "@/app/actions";
 import { ActionForm, SubmitButton } from "@/components/action-form";
+import { LibraryClips } from "@/components/library-clips";
 import { TemplateEditor } from "@/components/template-editor";
+import { listLibraryClips } from "@/lib/library-clips";
 import { slideBrand } from "@/lib/slides";
 import { listTemplates } from "@/lib/template-library";
 import { MAX_SAMPLES, TEMPLATE_TYPES, TEMPLATE_NAME_LIMIT } from "@/lib/templates";
@@ -11,10 +13,11 @@ export const dynamic = "force-dynamic";
 /** The template library: the looks that covers, stories and carousels are drawn with. */
 export default async function TemplatesPage({ params }: { params: Promise<{ lang: string }> }) {
   const { lang: param } = await params;
-  const { t, view, db, profile } = await readyPage(param);
+  const { t, view, db, profile, ui: lang } = await readyPage(param);
   const x = t.templates;
   const brand = slideBrand(profile);
   const all = await listTemplates(db);
+  const clips = await listLibraryClips(db);
 
   return (
     <>
@@ -76,6 +79,8 @@ export default async function TemplatesPage({ params }: { params: Promise<{ lang
           </section>
         );
       })}
+
+      <LibraryClips clips={clips.map(({ id, kind, name, duration, approved }) => ({ id, kind, name, duration, approved }))} lang={lang} t={t} />
     </>
   );
 }

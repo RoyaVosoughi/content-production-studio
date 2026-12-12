@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { WritingModel } from "@/lib/ai/types";
 import { eq } from "drizzle-orm";
 import { getPieces, videoState } from "@/lib/content";
-import { footage, ideas } from "@/lib/db/schema";
+import { footage, ideas, libraryClips } from "@/lib/db/schema";
 import { PAUSES_VERSION } from "@/lib/video/edit";
 import { waitForJob } from "@/lib/video/footage";
 import { answerAngle, chooseGoal, requireItem, reopenStep, sendToPublish, startFromInput } from "@/lib/pipeline";
@@ -20,6 +20,7 @@ import {
   findBestParts,
   findFlashbacks,
   makeCover,
+  makeShotPicture,
   partSeconds,
   proposeCoverTitles,
   saveBrief,
@@ -337,6 +338,36 @@ async function readyClip(id: string, duration = 120) {
   return clipId;
 }
 
+describe("a picture for each shot", () => {
+  it("draws a card from what the shot shows, takes your photo, or asks the image model", async () => {
+    const id = await finishedNew();
+    await makeShotPicture(deps.db, id, 0, "card");
+    expect((await dataOf(id)).shotPictures[0]).toMatchObject({ kind: "cover", size: "tall", heading: "Close-up" });
+    await makeShotPicture(deps.db, id, 1, "photo", { photo: "11111111-1111-4111-8111-111111111111.jpg" });
+    expect((await dataOf(id)).shotPictures[1]).toMatchObject({ heading: "You at the oven", photo: "11111111-1111-4111-8111-111111111111.jpg" });
+    const generate = vi.fn(async () => "22222222-2222-4222-8222-222222222222.png");
+    await makeShotPicture(deps.db, id, 2, "ai", { generate });
+    // The prompt carries what the camera shows and what is said, and asks for no text on the picture.
+    expect(generate).toHaveBeenCalledWith(expect.stringMatching(/Close-up.*Follow for more.*no text/s));
+    const data = await dataOf(id);
+    expect(data.shotPictures[2]).toMatchObject({ heading: "", photo: "22222222-2222-4222-8222-222222222222.png" });
+    // Making one shot's picture leaves the others as they were.
+    expect(data.shotPictures).toHaveLength(3);
+    expect(data.shotPictures[0]?.heading).toBe("Close-up");
+  });
+
+  it("refuses a shot that isn't there, a way it doesn't know, a missing photo, and a script that was changed", async () => {
+    const id = await finishedNew();
+    await expect(makeShotPicture(deps.db, id, 9, "card")).rejects.toThrow(/no longer there/);
+    await expect(makeShotPicture(deps.db, id, 0, "paint")).rejects.toThrow(/Choose how/);
+    await expect(makeShotPicture(deps.db, id, 0, "photo")).rejects.toThrow(/Choose a photo/);
+    await expect(makeShotPicture(deps.db, id, 0, "ai")).rejects.toThrow(/isn't set up/);
+    await makeShotPicture(deps.db, id, 0, "card");
+    await reopenStep(deps.db, id, "script");
+    expect((await dataOf(id)).shotPictures).toEqual([]);
+  });
+});
+
 describe("a video you already have", () => {
   const moments = (extra: object[] = []) => ({
     moments: [
@@ -467,6 +498,31 @@ describe("a video you already have", () => {
     expect(await stepOf(id)).toBe("caption");
     (deps.writer as unknown as { findMoments: unknown }).findMoments = vi.fn(async () => ({ moments: [{ from: 0, to: 5, title: "Too long", hook: "", why: "", score: 5 }] }));
     await expect(findFlashbacks(deps, id)).rejects.toThrow(/didn't find a line/);
+  });
+
+  it("only lets an approved intro or outro clip from the library open or close the reel", async () => {
+    const id = await atBranch();
+    await chooseBranch(deps, id, "new");
+    await chooseHook(deps.db, id, HOOKS[0].text);
+    await writeScript(deps, id);
+    await approveScript(deps.db, id, await version(id));
+    await writeCaption(deps, id);
+    await approveCaption(deps.db, id);
+    await saveHashtags(deps.db, id, "#bakery");
+    await proposeCoverTitles(deps, id);
+    await chooseCoverTitle(deps.db, id, "Stop losing orders");
+    await makeCover(deps.db, id, null);
+    const [intro] = await deps.db.insert(libraryClips).values({ kind: "intro", name: "Logo", file: "x.mp4", duration: 2, width: 640, height: 360 }).returning();
+    await expect(saveBrief(deps.db, id, "", false, false, { intro: intro.id })).rejects.toThrow(/approved intro/);
+    await deps.db.update(libraryClips).set({ approved: true }).where(eq(libraryClips.id, intro.id));
+    await expect(saveBrief(deps.db, id, "", false, false, { outro: intro.id })).rejects.toThrow(/approved outro/);
+    await saveBrief(deps.db, id, "", false, false, { intro: intro.id });
+    expect((await dataOf(id)).introClip).toBe(intro.id);
+    await approveStoryboard(deps.db, id);
+    const { ideaId } = await sendToPublish(deps.db, id);
+    const [post] = (await getPieces(deps.db, ideaId)).filter((piece) => piece.platform === "reel");
+    expect(post.current.content.introClip).toBe(intro.id);
+    expect(post.current.content.outroClip).toBeUndefined();
   });
 
   it("only takes a clip for a video you already have", async () => {

@@ -44,6 +44,7 @@ import {
   simplePlan,
   toOutputTime,
 } from "@/lib/video/edit";
+import { addLibraryClip, approvedLibraryClip, approveLibraryClip, deleteLibraryClip, listLibraryClips } from "@/lib/library-clips";
 import { speechWindows, waitForJob, type Transcriber } from "@/lib/video/footage";
 import { cardsFor, renderKey, zoomExpression, type DrawCards } from "@/lib/video/render";
 import { FFMPEG, probe, run } from "@/lib/video/tools";
@@ -441,6 +442,58 @@ describe("videos Sam films", () => {
     const [piece] = await getPieces(db, reel.ideaId);
     expect(piece.current.content.edit).toMatchObject({ titleCard: "Five hours back", endCard: true });
   });
+
+  it("keeps short intro and outro clips in the library, and plays them before and after the video", async () => {
+    const { mkdir } = await import("node:fs/promises");
+    await mkdir(path.join(dataDir, "footage"), { recursive: true });
+    const make = async (name: string, seconds: number, audio: boolean) => {
+      const file = `${crypto.randomUUID()}.mp4`;
+      await run(FFMPEG(), [
+        "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", `color=c=0x3355aa:s=640x360:r=25:d=${seconds}`,
+        ...(audio ? ["-f", "lavfi", "-i", `sine=frequency=440:duration=${seconds}`, "-c:a", "aac"] : []),
+        "-c:v", "libx264", "-pix_fmt", "yuv420p", path.join(dataDir, "footage", file),
+      ]);
+      return file;
+    };
+    // Too long, wrong kind and nameless clips are turned away, and the file with them.
+    const long = await make("long", 14, false);
+    await expect(addLibraryClip(db, "intro", "Too long", { file: long })).rejects.toThrow(/up to 12 seconds/);
+    await expect(stat(path.join(dataDir, "footage", long))).rejects.toThrow();
+    await expect(addLibraryClip(db, "middle", "x", { file: await make("a", 2, false) })).rejects.toThrow(/intro or an outro/);
+    await expect(addLibraryClip(db, "intro", "  ", { file: await make("b", 2, false) })).rejects.toThrow(/name/);
+
+    const introId = await addLibraryClip(db, "intro", "Logo", { file: await make("intro", 2, false) });
+    const outroId = await addLibraryClip(db, "outro", "Follow", { file: await make("outro", 2, true) });
+    await expect(approvedLibraryClip(db, introId, "intro")).rejects.toThrow(/approved/);
+    await approveLibraryClip(db, introId, true);
+    await approveLibraryClip(db, outroId, true);
+    await expect(approvedLibraryClip(db, introId, "outro")).rejects.toThrow(/approved outro/);
+    expect((await listLibraryClips(db, { kind: "intro", approvedOnly: true })).map((clip) => clip.name)).toEqual(["Logo"]);
+
+    await upload(db, reel.id, 1);
+    await savePieceEdit(db, reel.id, 2, { body: "Caption #ai", title: "Five hours back", introClip: introId, outroClip: outroId });
+    planEdit.mockResolvedValue({ level: "light", reason: "Clean.", cut: [], tightenPauses: false, titleCard: "", callouts: [], zooms: [], highlights: [], chapters: [] });
+    await planVideoEdit(deps, reel.id, 3, "ai");
+    let [piece] = await getPieces(db, reel.ideaId);
+    const withClips = await makeVideo(db, reel.id, piece.currentVersion, fakeDraw);
+    await waitForJob(`render:${withClips}`);
+    const long2 = await probe(path.join(dataDir, "videos", `${withClips}.mp4`));
+
+    // A save keeps what it leaves out, so the clips are cleared by naming them.
+    await savePieceEdit(db, reel.id, piece.currentVersion, { ...piece.current.content, introClip: undefined, outroClip: undefined });
+    [piece] = await getPieces(db, reel.ideaId);
+    const plain = await makeVideo(db, reel.id, piece.currentVersion, fakeDraw);
+    await waitForJob(`render:${plain}`);
+    const short2 = await probe(path.join(dataDir, "videos", `${plain}.mp4`));
+    expect(withClips).not.toBe(plain);
+    expect(long2).toMatchObject({ width: 1080, height: 1920, hasAudio: true });
+    // Two clips of two seconds each.
+    expect(long2.duration - short2.duration).toBeGreaterThan(3.3);
+    expect(long2.duration - short2.duration).toBeLessThan(4.7);
+
+    await deleteLibraryClip(db, introId);
+    expect(await listLibraryClips(db, { kind: "intro" })).toEqual([]);
+  }, 240_000);
 
   it("plays a flashback line first, then the video from its start", async () => {
     await upload(db, reel.id, 1);

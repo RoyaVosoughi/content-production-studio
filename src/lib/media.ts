@@ -23,6 +23,16 @@ export async function savePhoto(file: File): Promise<string> {
   return name;
 }
 
+/** Keeps a picture the studio made itself, such as one from an image model, like an uploaded photo. */
+export async function savePictureBytes(bytes: Buffer, type: string): Promise<string> {
+  const extension = TYPES[type as keyof typeof TYPES];
+  if (!extension) throw new StudioError("The picture came back in a type the studio can't use.");
+  const name = `${randomUUID()}.${extension}`;
+  await mkdir(/*turbopackIgnore: true*/ MEDIA_DIR(), { recursive: true });
+  await writeFile(/*turbopackIgnore: true*/ path.join(/*turbopackIgnore: true*/ MEDIA_DIR(), name), bytes);
+  return name;
+}
+
 /** The photo's bytes and type, or null for a name that isn't one of the studio's own files. */
 export async function readPhoto(name: string): Promise<{ bytes: Buffer; type: string } | null> {
   if (!NAME.test(name)) return null;

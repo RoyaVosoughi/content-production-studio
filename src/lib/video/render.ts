@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { and, eq, ne } from "drizzle-orm";
 import type { Db } from "../db/client";
-import { type EditPlan, type PieceContent, type Phrase, videoRenders } from "../db/schema";
+import { type EditPlan, libraryClips, type PieceContent, type Phrase, videoRenders } from "../db/schema";
 import { StudioError } from "../errors";
 import { languageInfo, type Language } from "../language";
 import { VIDEO_FORMATS, type VideoPlatform } from "../platforms";
@@ -38,7 +38,7 @@ import {
   type OverlayKind,
   type VideoBrand,
 } from "./overlays";
-import { FFMPEG, filterPath, FONT_DIR, run, VIDEO_DIR } from "./tools";
+import { FFMPEG, filterPath, FONT_DIR, probe, run, VIDEO_DIR } from "./tools";
 
 /** Change this when the editing changes, so videos made the old way are made again. */
 export const RENDER_VERSION = 2;
@@ -88,6 +88,8 @@ export function renderKey(
         language,
         clipId,
         edit: content.edit,
+        // Library clips that open or close the video: another clip, or another file, makes another video.
+        ...(content.introClip || content.outroClip ? { introClip: content.introClip ?? null, outroClip: content.outroClip ?? null } : {}),
         title: content.title ?? "",
         thumbnailAt: content.thumbnailAt ?? null,
         brand,
@@ -263,6 +265,43 @@ export function ffmpegArgs(input: {
   ];
 }
 
+/**
+ * Puts finished parts one after another, each cut to the video's size with 48 kHz stereo sound, so
+ * a clip from the library and your own video join whatever they were made as. A part without sound gets silence.
+ */
+export function joinArgs(parts: { file: string; hasAudio: boolean; duration: number }[], platform: VideoPlatform, output: string): string[] {
+  const { width: W, height: H } = VIDEO_FORMATS[platform];
+  const graph: string[] = [];
+  const inputs: string[] = [];
+  // Every part is an input, and a part with no sound adds a second one for its silence, so the numbers are counted as they are added.
+  let count = 0;
+  const labels = parts.map((part, index) => {
+    inputs.push("-i", part.file);
+    const own = count++;
+    graph.push(`[${own}:v]fps=30,scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},setsar=1,format=yuv420p[v${index}]`);
+    if (part.hasAudio) {
+      graph.push(`[${own}:a]aresample=48000,aformat=channel_layouts=stereo[a${index}]`);
+    } else {
+      // The silence comes from its own input, as long as the part.
+      inputs.push("-f", "lavfi", "-t", part.duration.toFixed(3), "-i", "anullsrc=r=48000:cl=stereo");
+      graph.push(`[${count}:a]aformat=channel_layouts=stereo[a${index}]`);
+      count += 1;
+    }
+    return `[v${index}][a${index}]`;
+  });
+  graph.push(`${labels.join("")}concat=n=${parts.length}:v=1:a=1[vout][aout]`);
+  return [
+    "-hide_banner", "-nostats", "-y",
+    ...inputs,
+    "-filter_complex", graph.join(";"),
+    "-map", "[vout]", "-map", "[aout]",
+    "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-r", "30",
+    "-c:a", "aac", "-b:a", "160k", "-ar", "48000",
+    "-movflags", "+faststart",
+    output,
+  ];
+}
+
 /** The moment of the clip shown at a point of the finished video. */
 function sourceTime(ranges: Range[], at: number): number {
   let left = at;
@@ -352,6 +391,17 @@ export async function renderVideo(
       await run(FFMPEG(), ffmpegArgs({ source, platform, plan: flash, ranges: flashRanges, zoom: null, cards: [], captions: flash.captions, output: flashFile }), { cwd: work });
     }
 
+    // The clips from the library that open and close the video, as they are in the library.
+    const library = async (id: string | undefined) => {
+      if (!id) return null;
+      const [row] = await db.select().from(libraryClips).where(eq(libraryClips.id, id));
+      const file = row && footagePath(row.file);
+      if (!row || !file) throw new StudioError("A clip from the library is gone. Choose another in the edit brief, or remove it.");
+      return { file, ...(await probe(file)) };
+    };
+    const opening = await library(content.introClip);
+    const closing = await library(content.outroClip);
+
     const windows = explainerWindows(clip.phrases, plan, ranges, total);
     const cards = cardsFor(clip.phrases, plan, ranges, total, windows).map((card, index) => ({
       ...card,
@@ -393,13 +443,15 @@ export async function renderVideo(
         },
       },
     );
-    if (flashFile) {
-      // Both were made the same way, so they join without being made again.
-      const list = path.join(/*turbopackIgnore: true*/ work, "join.txt");
-      const quote = (file: string) => `file '${file.replace(/\\/g, "/").replace(/'/g, "'\\''")}'`;
-      await writeFile(/*turbopackIgnore: true*/ list, [quote(flashFile), quote(partial)].join("\n"));
+    if (flashFile || opening || closing) {
+      const parts = [
+        ...(opening ? [opening] : []),
+        ...(flashFile ? [{ file: flashFile, ...(await probe(flashFile)) }] : []),
+        { file: partial, ...(await probe(partial)) },
+        ...(closing ? [closing] : []),
+      ];
       const joined = path.join(/*turbopackIgnore: true*/ VIDEO_DIR(), `${key}.join.mp4`);
-      await run(FFMPEG(), ["-hide_banner", "-y", "-f", "concat", "-safe", "0", "-i", list, "-c", "copy", "-movflags", "+faststart", joined], { cwd: work });
+      await run(FFMPEG(), joinArgs(parts, platform, joined), { cwd: work });
       await rm(/*turbopackIgnore: true*/ partial, { force: true });
       await rename(/*turbopackIgnore: true*/ joined, videoFile(key));
     } else {
@@ -421,7 +473,7 @@ export async function renderVideo(
       ]);
     }
 
-    await set({ status: "ready", progress: 1, duration: total + flashLength, error: null });
+    await set({ status: "ready", progress: 1, duration: total + flashLength + (opening?.duration ?? 0) + (closing?.duration ?? 0), error: null });
     await removeOldRenders(db, input.pieceId, key);
   } catch (error) {
     if (!(error instanceof StudioError)) console.error(error);
