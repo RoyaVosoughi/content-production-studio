@@ -217,6 +217,7 @@ const PLATFORM_RULES: Record<Platform, string> = {
   youtube: `Platform: a long YouTube video, filmed horizontally. It lasts 6 to 10 minutes. Start with a hook and what the viewer will learn, then one section per main point, a recap, and a call to subscribe. Write 6 to 12 script parts; in each, say is what {OWNER} covers, written as talking points they can say naturally, and show is the shot or what's on screen, such as a screen recording of a tool. The title is at most 70 characters, specific and searchable, never clickbait. body is the description: 800 to 2,000 characters, opening with two lines that explain the video, then a summary, with square-bracket placeholders where {OWNER} should add their links. tags are 5 to 12 search phrases. Use no Markdown symbols.`,
   linkedin_video: `Platform: a LinkedIn video, often watched without sound, so it is captioned. It lasts 45 to 90 seconds, about 120 to 220 spoken words, in a calm professional tone. Write 4 to 6 script parts; in each, say is their spoken words and show is the shot. The title is a cover text of at most 8 words. body is the post text: 400 to 1,000 characters, the first two lines earning the click on "see more", with three relevant hashtags on the last line. Leave tags empty. Use no Markdown symbols.`,
   story: `Platform: an Instagram Story, one tall picture seen for a few seconds. Write only the words on the picture: a first line of at most 70 characters that says one thing, and optionally a second line of at most 100 characters under it, separated by a line break. Use no hashtags, no emoji and no Markdown symbols.`,
+  story_video: `Platform: an Instagram Story that is a short vertical video of {OWNER}, up to 60 seconds, watched with the sound on or off. Write 2 to 4 script parts; in each, say is their spoken words and show is the shot. The title is a cover text of at most 6 words. body is the words of the story: a first line of at most 70 characters and optionally a second line of at most 100 characters under it. Leave tags empty. Use no hashtags, no emoji and no Markdown symbols.`,
   website: `Platform: {OWNER}'s website blog. Write 700 to 1,200 words. Use ## and ### headings, short paragraphs and lists only where they help. Link a claim to its source as [label](url), using only the URLs supplied in <sources>. The Markdown supports headings, lists, quotes, bold, italic, code and links only.`,
 };
 
@@ -306,6 +307,7 @@ const EDIT_GOALS: Record<VideoPlatform, string> = {
   short: "a YouTube Short, ideally under 50 seconds. One fast answer, no slow start",
   youtube: "a long YouTube video. Keep the full explanation; cut only mistakes, repeats and dead air, and mark chapters",
   linkedin_video: "a LinkedIn video, ideally 45 to 90 seconds, watched by business owners, often without sound. Calm and clear, captions matter most",
+  story_video: "an Instagram Story video, at most 60 seconds, usually seen without sound. One idea, a fast start, large captions",
 };
 
 /** {OWNER}'s sample videos, as the measurements the editor can read, since it can't watch them. */

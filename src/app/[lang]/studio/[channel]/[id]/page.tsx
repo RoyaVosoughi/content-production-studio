@@ -16,11 +16,13 @@ import {
   sourceTextAction,
   useTemplateAction,
   undoDraftAction,
+  useStoryVideoAction,
   writeDraftAction,
 } from "@/app/actions";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { CarouselItem } from "@/components/carousel-item";
 import { ReelItem } from "@/components/reel-item";
+import { ReelClipUpload } from "@/components/reel-clip";
 import { DraftEditor } from "@/components/draft-editor";
 import { Markdown } from "@/components/markdown";
 import { ImageFrame, PostImageEditor } from "@/components/post-image-editor";
@@ -33,6 +35,7 @@ import { IMAGE_KINDS, suggestImage } from "@/lib/post-image";
 import { listLibraryClips } from "@/lib/library-clips";
 import { clipView, reelOf } from "@/lib/reels";
 import { slideBrand } from "@/lib/slides";
+import { isStoryVideo } from "@/lib/story-video";
 import { listTemplates } from "@/lib/template-library";
 import { TEMPLATE_FOR_TAB } from "@/lib/templates";
 import { readyPage } from "@/lib/view";
@@ -67,6 +70,8 @@ export default async function ItemPage({ params }: { params: Promise<{ lang: str
   const x = t.tabs;
   const libraryType = TEMPLATE_FOR_TAB[channel as keyof typeof TEMPLATE_FOR_TAB];
   const library = libraryType ? await listTemplates(db, { type: libraryType, approvedOnly: true }) : [];
+  // A story can be made from your own video: it is uploaded here, like the clip of an existing Reel.
+  const storyClip = channel === "story" ? await clipView(db, reelOf(item)) : null;
   const step = currentStep(item);
   const at = step === "done" ? POST_STEPS.length : POST_STEPS.indexOf(step);
   const platform = platformOf(channel);
@@ -111,7 +116,9 @@ export default async function ItemPage({ params }: { params: Promise<{ lang: str
     template: (
       <p className="text-ink-soft">
         {channel === "story"
-          ? item.image?.photo
+          ? isStoryVideo(item)
+            ? x.storyVideoDone
+            : item.image?.photo
             ? x.storyPhotoDone
             : x.storyColoursDone
           : item.template === NO_IMAGE
@@ -119,7 +126,7 @@ export default async function ItemPage({ params }: { params: Promise<{ lang: str
             : item.image && t.postImage.kinds[item.image.kind]}
       </p>
     ),
-    image: image ? <div className="max-w-sm">{image}</div> : <p className="text-ink-soft">{x.noImageChosen}</p>,
+    image: image ? <div className="max-w-sm">{image}</div> : <p className="text-ink-soft">{isStoryVideo(item) ? x.storyVideoDone : x.noImageChosen}</p>,
     publish: (
       <p>
         {x.sentDone}{" "}
@@ -221,21 +228,34 @@ export default async function ItemPage({ params }: { params: Promise<{ lang: str
       case "template":
         if (channel === "story") {
           return (
-            <ActionForm action={chooseTemplateAction}>
-              {hidden}
-              <input type="hidden" name="template" value="cover" />
-              <p className="mb-2">{x.storyAsk}</p>
-              <label className="label block" htmlFor="photo">
-                {x.storyReference}
-              </label>
-              <input id="photo" type="file" name="photo" accept="image/jpeg,image/png,image/webp" className="mt-1 max-w-full text-sm" />
-              <div className="mt-3">
-                <SubmitButton pendingLabel={x.working} className="btn-primary">
-                  {x.storyMake}
-                </SubmitButton>
+            <>
+              <ActionForm action={chooseTemplateAction}>
+                {hidden}
+                <input type="hidden" name="template" value="cover" />
+                <p className="mb-2">{x.storyAsk}</p>
+                <label className="label block" htmlFor="photo">
+                  {x.storyReference}
+                </label>
+                <input id="photo" type="file" name="photo" accept="image/jpeg,image/png,image/webp" className="mt-1 max-w-full text-sm" />
+                <div className="mt-3">
+                  <SubmitButton pendingLabel={x.working} className="btn-primary">
+                    {x.storyMake}
+                  </SubmitButton>
+                </div>
+              </ActionForm>
+              <div className="mt-5 border-t border-mist pt-4">
+                <p className="mb-2">{x.storyVideo}</p>
+                <ReelClipUpload itemId={item.id} clip={storyClip} language={lang} t={t} />
+                {storyClip?.status === "ready" && (
+                  <ActionForm action={useStoryVideoAction} className="mt-3">
+                    {hidden}
+                    <SubmitButton pendingLabel={x.working} className="btn-primary">
+                      {x.storyUseVideo}
+                    </SubmitButton>
+                  </ActionForm>
+                )}
               </div>
-              <p className="mt-2 text-xs text-ink-soft">{x.storyVideo}</p>
-            </ActionForm>
+            </>
           );
         }
         return (

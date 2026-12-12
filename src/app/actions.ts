@@ -12,6 +12,7 @@ import { getDb } from "@/lib/db/client";
 import type { EditPlan } from "@/lib/db/schema";
 import { savePhoto } from "@/lib/media";
 import { saveSlideAudio } from "@/lib/video/slideshow";
+import { useStoryVideo } from "@/lib/story-video";
 import * as news from "@/lib/news";
 import * as carousel from "@/lib/carousel";
 import * as reels from "@/lib/reels";
@@ -320,6 +321,13 @@ export async function chooseTemplateAction(_: ActionState, form: FormData) {
     const file = form.get("photo");
     const photo = file instanceof File && file.size > 0 ? await savePhoto(file) : undefined;
     await pipeline.chooseTemplate(await studio.defaultDeps(), text(form, "itemId"), text(form, "template"), photo);
+  });
+}
+
+/** A story made from the video you uploaded in its tab, instead of a picture. */
+export async function useStoryVideoAction(_: ActionState, form: FormData) {
+  return perform(async () => {
+    await useStoryVideo(await getDb(), text(form, "itemId"));
   });
 }
 

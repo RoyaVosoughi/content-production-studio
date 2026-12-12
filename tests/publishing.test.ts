@@ -87,6 +87,7 @@ beforeEach(async () => {
     youtube: fakePublisher(),
     linkedin_video: fakePublisher(),
     story: fakePublisher(),
+    story_video: fakePublisher(),
   };
   slideImages = vi.fn<PublishDeps["slideImages"]>(async () => [Buffer.from("one"), Buffer.from("two")]);
   const [idea] = await generateIdeas(deps, "en", "");

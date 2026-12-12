@@ -4,7 +4,7 @@ import { TELEGRAM_CAPTION_LIMIT } from "./post-image";
 
 export const TEXT_PLATFORMS = ["telegram", "linkedin", "instagram", "website"] as const;
 /** Videos you film yourself. Each is a different video with its own script, not one file posted everywhere. */
-export const VIDEO_PLATFORMS = ["reel", "short", "youtube", "linkedin_video"] as const;
+export const VIDEO_PLATFORMS = ["reel", "short", "youtube", "linkedin_video", "story_video"] as const;
 /** An Instagram Story: one tall picture that stays for a day. It has no caption and is not in the text list. */
 export const STORY_PLATFORMS = ["story"] as const;
 export const PLATFORMS = [...TEXT_PLATFORMS, ...VIDEO_PLATFORMS, ...STORY_PLATFORMS] as const;
@@ -20,6 +20,7 @@ export const PLATFORM_NAMES: Record<Platform, string> = {
   short: "YouTube Short",
   youtube: "YouTube",
   linkedin_video: "LinkedIn video",
+  story_video: "Instagram Story video",
   story: "Instagram Story",
 };
 
@@ -36,6 +37,8 @@ export const VIDEO_FORMATS: Record<VideoPlatform, { width: number; height: numbe
   short: { width: 1080, height: 1920, maxSeconds: 180 },
   youtube: { width: 1920, height: 1080, maxSeconds: 4 * 3600 },
   linkedin_video: { width: 1080, height: 1350, maxSeconds: 600 },
+  /** Instagram cuts a longer Story video into several, so one minute is the most that stays one. */
+  story_video: { width: 1080, height: 1920, maxSeconds: 60 },
 };
 
 /** YouTube titles can be up to 100 characters. */
@@ -56,6 +59,7 @@ export function platformLabel(platform: Platform, language: UiLanguage): string 
       youtube: "یوتیوب",
       linkedin_video: "ویدیوی لینکدین",
       story: "استوری اینستاگرام",
+      story_video: "ویدیوی استوری اینستاگرام",
     };
     if (farsi[platform]) return farsi[platform];
   }
@@ -74,6 +78,7 @@ export const MANUAL_POSTING: Partial<Record<Platform, { composeUrl: string; host
   short: { composeUrl: "https://studio.youtube.com/", hosts: ["youtube.com", "youtu.be"] },
   youtube: { composeUrl: "https://studio.youtube.com/", hosts: ["youtube.com", "youtu.be"] },
   linkedin_video: { composeUrl: "https://www.linkedin.com/feed/?shareActive=true", hosts: ["linkedin.com"] },
+  story_video: { composeUrl: "https://www.instagram.com/", hosts: ["instagram.com"] },
 };
 export const MANUAL_PLATFORMS = Object.keys(MANUAL_POSTING) as Platform[];
 
@@ -93,6 +98,8 @@ export const BODY_LIMITS: Record<Platform, number> = {
   linkedin_video: 3000,
   /** The words of the story, kept with it for the results and the preview; Instagram gets only the picture. */
   story: 500,
+  /** The story's words, kept with the video for the results; Instagram gets only the video. */
+  story_video: 500,
 };
 
 /** Web addresses: lowercase letters, numbers and single hyphens, which every blog accepts. */
@@ -196,4 +203,5 @@ export const RESULT_METRICS: Record<Platform, Metric[]> = {
   linkedin_video: ["views", "likes", "comments", "shares"],
   // Replies to a story count as comments.
   story: ["views", "comments", "shares", "follows"],
+  story_video: ["views", "comments", "shares", "follows"],
 };

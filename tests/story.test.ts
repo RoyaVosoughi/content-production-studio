@@ -1,7 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { WritingModel } from "@/lib/ai/types";
 import { getPieces } from "@/lib/content";
-import { templates } from "@/lib/db/schema";
+import { eq } from "drizzle-orm";
+import { footage, templates } from "@/lib/db/schema";
+import { attachStoryClip, useStoryVideo } from "@/lib/story-video";
+import { PAUSES_VERSION } from "@/lib/video/edit";
+import { waitForJob } from "@/lib/video/footage";
 import {
   answerAngle,
   approveDraft,
@@ -98,6 +102,59 @@ describe("the Story tab", () => {
     expect(post.platform).toBe("story");
     expect(post.current.content).toMatchObject({ image: { size: "tall", heading: "Stop losing orders" } });
     expect(await stepOf(id)).toBe("done");
+  });
+});
+
+describe("a story from your own video", () => {
+  const FILE = "00000000-0000-4000-8000-0000000000aa.mp4";
+  /** Uploads a clip and finishes reading it without FFmpeg: the studio's own reading fails on this fake file, so the result is written after. */
+  async function uploaded(id: string) {
+    const clipId = await attachStoryClip(deps.db, id, { file: FILE, originalName: "me.mp4", size: 10 });
+    await waitForJob(`footage:${clipId}`);
+    return clipId;
+  }
+  const makeReady = (clipId: string) =>
+    deps.db
+      .update(footage)
+      .set({ status: "ready", stage: null, error: null, duration: 40, width: 1080, height: 1920, phrases: [{ start: 0, end: 5, text: "Hello" }] as never, pauses: [], pausesVersion: PAUSES_VERSION })
+      .where(eq(footage.id, clipId));
+
+  it("waits for the clip to be read, then takes the place of the picture", async () => {
+    const id = await approvedStory();
+    expect(await stepOf(id)).toBe("template");
+    await expect(useStoryVideo(deps.db, id)).rejects.toThrow(/Upload your video first/);
+    const clipId = await uploaded(id);
+    await expect(useStoryVideo(deps.db, id)).rejects.toThrow(/Wait until the video has been read/);
+    await makeReady(clipId);
+    await useStoryVideo(deps.db, id);
+    expect(await stepOf(id)).toBe("publish");
+  });
+
+  it("is sent to publish as a Story video: the words, the clip, and a plan that fills the tall frame", async () => {
+    const id = await approvedStory();
+    const clipId = await uploaded(id);
+    await makeReady(clipId);
+    await useStoryVideo(deps.db, id);
+    const { ideaId } = await sendToPublish(deps.db, id);
+    const [post] = await getPieces(deps.db, ideaId);
+    expect(post.platform).toBe("story_video");
+    expect(post.current.content).toMatchObject({
+      body: "Stop losing orders.\nThe phone costs you sales.",
+      title: "Stop losing orders.",
+      footage: clipId,
+      edit: { framing: "fill", endCard: false },
+    });
+    expect(await stepOf(id)).toBe("done");
+  });
+
+  it("asks again when a different clip is uploaded, and only works on a story", async () => {
+    const id = await approvedStory();
+    await makeReady(await uploaded(id));
+    await useStoryVideo(deps.db, id);
+    await uploaded(id);
+    expect(await stepOf(id)).toBe("template");
+    const blog = await startFromInput(deps.db, "en", "linkedin", "Not a story");
+    await expect(attachStoryClip(deps.db, blog, { file: FILE, originalName: "x.mp4", size: 1 })).rejects.toThrow(/Only a story/);
   });
 });
 

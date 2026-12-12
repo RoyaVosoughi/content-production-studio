@@ -2,6 +2,7 @@ import { and, desc, eq, sql } from "drizzle-orm";
 import { agentForPlatform } from "./agents/roster";
 import { carouselContent, carouselOf, carouselVideoContent, reopenCarousel, writeSlides } from "./carousel";
 import { reelContent, reelOf, reopenReel } from "./reels";
+import { isStoryVideo, storyVideoContent } from "./story-video";
 import { describeEdit, recordOwnerFeedback } from "./agents/team";
 import type { Db } from "./db/client";
 import { ideas, newsItems, pieces, templates, pieceVersions, scenarios, scenarioVersions, studioItems } from "./db/schema";
@@ -401,8 +402,9 @@ export async function sendToPublish(db: Db, id: string): Promise<{ ideaId: strin
   if (step !== "publish") throw new StudioError("Finish the steps before this one first.");
   // A carousel that goes out as a video becomes a Reel: its slides are made into a clip first.
   const asVideo = carousel && carouselOf(item).format === "video";
-  const made = asVideo ? await carouselVideoContent(db, item) : null;
-  const platform = asVideo ? "reel" : platformFor(item);
+  const asStoryVideo = isStoryVideo(item);
+  const made = asVideo ? await carouselVideoContent(db, item) : asStoryVideo ? await storyVideoContent(db, item) : null;
+  const platform = asVideo ? "reel" : asStoryVideo ? "story_video" : platformFor(item);
   const content = made
     ? made.content
     : reel

@@ -23,4 +23,5 @@ export const PUBLISHERS: Record<Platform, Publisher> = {
   youtube: byHand,
   linkedin_video: byHand,
   story: instagramStoryPublisher,
+  story_video: byHand,
 };

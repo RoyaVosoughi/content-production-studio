@@ -1,7 +1,10 @@
 import { addFootage } from "@/lib/content";
 import { getDb } from "@/lib/db/client";
 import { StudioError } from "@/lib/errors";
+import { eq } from "drizzle-orm";
+import { studioItems } from "@/lib/db/schema";
 import { attachClip } from "@/lib/reels";
+import { attachStoryClip } from "@/lib/story-video";
 import { saveFootageStream } from "@/lib/video/footage";
 import { fromStudioPage } from "@/lib/video/serve";
 
@@ -26,8 +29,13 @@ export async function POST(request: Request) {
   }
   try {
     const file = await saveFootageStream(request.body, name, size);
-    if (forItem) await attachClip(await getDb(), itemId, { file, originalName: name, size });
-    else await addFootage(await getDb(), pieceId, version, { file, originalName: name, size });
+    if (forItem) {
+      // The same upload serves a Reels item and a Story item.
+      const db = await getDb();
+      const [item] = await db.select({ channel: studioItems.channel }).from(studioItems).where(eq(studioItems.id, itemId));
+      const attach = item?.channel === "story" ? attachStoryClip : attachClip;
+      await attach(db, itemId, { file, originalName: name, size });
+    } else await addFootage(await getDb(), pieceId, version, { file, originalName: name, size });
     return Response.json({ ok: true });
   } catch (error) {
     if (!(error instanceof StudioError)) console.error(error);

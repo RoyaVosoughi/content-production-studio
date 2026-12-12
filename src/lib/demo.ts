@@ -590,6 +590,7 @@ const TYPICAL: Record<Platform, ResultNumbers> = {
   youtube: { views: 800, likes: 40, comments: 6, follows: 4 },
   linkedin_video: { views: 1500, likes: 30, comments: 5, shares: 2 },
   story: { views: 900, comments: 4, shares: 6, follows: 3 },
+  story_video: { views: 1100, comments: 5, shares: 8, follows: 4 },
 };
 
 /** A steady wobble between 0.85 and 1.15, so the numbers look real but every seed is the same. */

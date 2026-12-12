@@ -1275,7 +1275,7 @@ function MakeVideo({ video, dirty, hidden, language, t }: { video: EditorVideo; 
   );
 }
 
-const NETWORKS: Record<VideoPlatform, string> = { reel: "Instagram", short: "YouTube", youtube: "YouTube", linkedin_video: "LinkedIn" };
+const NETWORKS: Record<VideoPlatform, string> = { reel: "Instagram", short: "YouTube", youtube: "YouTube", linkedin_video: "LinkedIn", story_video: "Instagram" };
 
 function CopyButton({ text, label, t }: { text: string; label: string; t: Strings }) {
   const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
