@@ -105,6 +105,12 @@ describe("editing logic", () => {
     expect(ranges).toHaveLength(2);
   });
 
+  it("keeps all of a clip with no speech, such as slides made into a video", () => {
+    expect(keepRanges([], plan({}), 16)).toEqual([{ start: 0, end: 16 }]);
+    expect(keepRanges([], plan({ tightenPauses: true }), 16, [{ start: 2, end: 5 }])).toEqual([{ start: 0, end: 16 }]);
+    expect(keepRanges([], plan({}), 0)).toEqual([]);
+  });
+
   it("hears pauses against the clip's own loudness, so a soft sentence ending stays speech", () => {
     // A quiet room (-85 dB), a voice around -30 dB, and a sentence that fades to -55 dB before stopping.
     const levels = [...Array(20).fill(-30), ...Array(6).fill(-55), ...Array(30).fill(-85), ...Array(20).fill(-30)];

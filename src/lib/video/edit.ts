@@ -215,6 +215,8 @@ export function keepRanges(
   duration: number,
   silences: Silence[] = [],
 ): Range[] {
+  // A clip without speech (slides made into a video, footage with only music) has nothing to cut by: all of it stays.
+  if (phrases.length === 0) return duration > 0 ? [{ start: 0, end: duration }] : [];
   // With the audio's own pauses, only they decide what is quiet: word times can be off.
   if (plan.tightenPauses && silences.length > 0) {
     return withoutPauses(toSpeechEnd(speechRanges(phrases, plan, duration, false), phrases, plan.cut, silences, duration), silences);
