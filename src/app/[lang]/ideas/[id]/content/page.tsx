@@ -3,6 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { createPiecesAction } from "@/app/actions";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { IdeaMap } from "@/components/idea-map";
+import { ImageFrame } from "@/components/post-image-editor";
 import { ManagerNote } from "@/components/manager-note";
 import { PieceEditor } from "@/components/piece-editor";
 import { PostTabs, type PostTab } from "@/components/post-tabs";
@@ -285,6 +286,13 @@ export default async function ContentPage({ params }: { params: Promise<{ lang: 
           return (
             <div key={`${piece.id}-${piece.currentVersion}`} className="space-y-2">
               {note}
+              {video && piece.current.content.image && (
+                // The cover made in the Reels tab, shown as it will look.
+                <div className="max-w-[12rem]">
+                  <p className="label">{t.tabs.reelSteps.cover}</p>
+                  <ImageFrame image={piece.current.content.image} language={language} brand={slideBrand(profile)} title={t.tabs.reelSteps.cover} />
+                </div>
+              )}
               {video ? (
                 <VideoEditor
                   piece={editorPiece}
