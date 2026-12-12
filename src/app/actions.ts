@@ -146,36 +146,6 @@ export async function importLinkedInAction(_: ActionState, form: FormData) {
   });
 }
 
-/**
- * Starts the idea scout in the background and goes straight to its card, where you can watch it,
- * stop it, or leave for any other page. "mode=topic" needs a topic; "mode=auto" searches your Brand Kit's topics.
- */
-export async function generateIdeasAction(_: ActionState, form: FormData): Promise<ActionState> {
-  try {
-    const focus = text(form, "mode") === "auto" ? "" : text(form, "focus");
-    if (text(form, "mode") === "topic" && !focus) throw new StudioError("Write a topic or paste a link first.");
-    if (focus.length > MAX_REQUEST_LENGTH) throw new StudioError("Please shorten your request.");
-    const language = languageFrom(form);
-    if (scoutIsRunning()) throw new StudioError(SCOUT_BUSY);
-    // Written first, so a restart mid-search can say what happened. Cleared once it finishes.
-    await noteScoutRunning(language);
-    const job = startScoutJob(
-      language,
-      async (stopIfAsked) =>
-        (await studio.generateIdeas(await studio.defaultDeps(), language, focus, stopIfAsked, { onlyMine: form.get("onlyMine") === "on" })).length,
-      messageFor,
-      () => {
-        void clearScoutNote().catch((error) => console.error("Couldn't clear the search note:", error));
-        void studio.learnInBackground();
-      },
-    );
-    if (!job) throw new StudioError(SCOUT_BUSY);
-  } catch (error) {
-    return { error: messageFor(error) };
-  }
-  redirect(`/${uiFrom(form)}/map?agent=scout#agent-card`);
-}
-
 /** Step 1: collects and analyses news in the background, from your topics, sources and pasted links. */
 export async function collectNewsAction(_: ActionState, form: FormData): Promise<ActionState> {
   try {
