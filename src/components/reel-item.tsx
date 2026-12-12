@@ -12,7 +12,9 @@ import {
   makeReelCoverAction,
   reelHooksAction,
   approveStoryboardAction,
+  chooseReelFlashbackAction,
   chooseReelPartAction,
+  findReelFlashbacksAction,
   findReelPartsAction,
   reelTitlesAction,
   saveReelBriefAction,
@@ -44,7 +46,7 @@ import { ReelClipUpload } from "./reel-clip";
 type Item = typeof studioItems.$inferSelect;
 
 /** The steps that can be opened again once answered. The others follow from these. */
-const REOPENABLE: ReelStep[] = ["topic", "angle", "branch", "hook", "clip", "part", "script", "caption", "hashtags", "titles", "cover", "brief", "storyboard"];
+const REOPENABLE: ReelStep[] = ["topic", "angle", "branch", "hook", "clip", "part", "flashback", "script", "caption", "hashtags", "titles", "cover", "brief", "storyboard"];
 /** Empty rows at the end of the script, for parts you want to add. */
 const SPARE_PARTS = 2;
 
@@ -116,6 +118,7 @@ export function ReelItem({
     hook: <p dir={dir}>{data.hook}</p>,
     clip: <p className="text-ink-soft">{r.clipDone.replace("{name}", clip?.originalName ?? "")}</p>,
     part: <p className="text-ink-soft">{data.part ? r.partNow.replace("{from}", timeAt(data.part.from)).replace("{to}", timeEnd(data.part.to)) : r.partNowAll}</p>,
+    flashback: <p className="text-ink-soft">{data.flashback ? r.flashbackNow.replace("{from}", timeAt(data.flashback.from)).replace("{to}", timeEnd(data.flashback.to)) : r.flashbackNone}</p>,
     script: <p className="text-ink-soft">{r.partsCount.replace("{count}", number(script.length))}</p>,
     caption: (
       <p dir={dir} className="whitespace-pre-wrap break-words">
@@ -317,6 +320,42 @@ export function ReelItem({
               <SubmitButton pendingLabel={x.working}>{data.moments.length > 0 ? r.partFindAgain : r.partFind}</SubmitButton>
             </ActionForm>
           )}
+          </>
+        );
+      }
+      case "flashback": {
+        if (!clip || clip.status !== "ready") return <p className="text-ink-soft">{r.clipWaiting}</p>;
+        return (
+          <>
+            <ActionForm action={chooseReelFlashbackAction}>
+              {hidden}
+              <p className="mb-2">{r.flashbackAsk}</p>
+              {data.flashbacks.length > 0 && (
+                <ol className="space-y-2" data-flashbacks>
+                  {data.flashbacks.map((line, index) => (
+                    <li key={index} className="flex flex-wrap items-start justify-between gap-3 rounded-lg border border-mist p-3" data-flashback={index}>
+                      <div className="min-w-0 flex-1">
+                        <p className="font-medium" dir={dir}>{line.title}</p>
+                        <p className="label" dir="ltr">{r.partRange.replace("{from}", timeAt(line.from)).replace("{to}", timeEnd(line.to))}</p>
+                        {line.why && <p className="mt-1 text-ink-soft" dir={dir}>{line.why}</p>}
+                      </div>
+                      <SubmitButton name="line" value={String(index)} pendingLabel={x.saving}>
+                        {r.flashbackUse}
+                      </SubmitButton>
+                    </li>
+                  ))}
+                </ol>
+              )}
+              <div className="mt-3">
+                <SubmitButton name="line" value="none" pendingLabel={x.saving} className={data.flashbacks.length === 0 ? "btn-primary" : undefined}>
+                  {r.flashbackSkip}
+                </SubmitButton>
+              </div>
+            </ActionForm>
+            <ActionForm action={findReelFlashbacksAction} className="mt-2 border-t border-mist pt-2">
+              {hidden}
+              <SubmitButton pendingLabel={x.working}>{data.flashbacks.length > 0 ? r.partFindAgain : r.flashbackFind}</SubmitButton>
+            </ActionForm>
           </>
         );
       }
@@ -585,7 +624,7 @@ export function ReelItem({
           // An existing video has no script to write.
           if ((id === "script" || id === "storyboard") && data.branch === "existing") return null;
           // A new video has no clip yet.
-          if ((id === "clip" || id === "part") && data.branch !== "existing") return null;
+          if ((id === "clip" || id === "part" || id === "flashback") && data.branch !== "existing") return null;
           const here = step === id;
           const done = index < at;
           return (

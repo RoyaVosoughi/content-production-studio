@@ -834,6 +834,8 @@ export async function planVideoEdit(
   const title = old.content.title?.trim() ?? "";
   if (old.content.intro && title) plan = { ...plan, titleCard: title };
   if (old.content.outro) plan = { ...plan, endCard: true };
+  // A flashback line chosen in the Reels tab plays first, before the video begins.
+  if (old.content.flashback) plan = { ...plan, flashback: old.content.flashback };
   await addVersion(db, pieceId, basedOn, { ...old.content, edit: cleanPlan(plan, clip.phrases.length) }, mode === "ai" ? "ai" : "edit", old.scenarioVersion);
 }
 

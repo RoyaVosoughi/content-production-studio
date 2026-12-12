@@ -448,6 +448,8 @@ export function cleanPlan(plan: EditPlan, phraseCount: number): EditPlan {
     ),
     endCard: plan.endCard !== false,
     framing: plan.framing === "fit" ? "fit" : "fill",
+    // Only a line that is really in the clip is kept; how long it may be is checked where the phrases are known.
+    ...(validFlashback(plan.flashback, phraseCount) ? { flashback: { from: plan.flashback.from, to: plan.flashback.to } } : {}),
     // Plans without explainers stay exactly as they were, so their finished videos are reused.
     ...(explainers.length > 0
       ? { explainers, explainerStyle: isExplainerStyle(plan.explainerStyle) ? plan.explainerStyle : "tech" }
@@ -739,6 +741,44 @@ function cleanOnPhrases(moments: Moment[], phrases: Phrase[], limits: MomentLimi
 }
 
 type ClipPart = { from: number; to: number };
+
+// ---- Flashback hook ----
+
+/** The longest and shortest a flashback line can be, in seconds: a hook, not a scene. */
+export const FLASHBACK_SECONDS = { min: 2, max: 9 };
+/** What the editor may propose as a flashback line. */
+export const FLASHBACK_MOMENT = { min: FLASHBACK_SECONDS.min, max: FLASHBACK_SECONDS.max, count: 3 };
+
+function validFlashback(value: unknown, phraseCount: number): value is ClipPart {
+  if (!value || typeof value !== "object") return false;
+  const { from, to } = value as ClipPart;
+  return Number.isInteger(from) && Number.isInteger(to) && from >= 0 && from <= to && to < phraseCount;
+}
+
+/** How long the flashback runs, in seconds; zero when the plan has none or it doesn't fit a hook. */
+export function flashbackSeconds(plan: Pick<EditPlan, "flashback">, phrases: Phrase[]): number {
+  if (!plan.flashback || !validFlashback(plan.flashback, phrases.length)) return 0;
+  const seconds = windowSeconds(plan.flashback, phrases);
+  return seconds >= FLASHBACK_SECONDS.min && seconds <= FLASHBACK_SECONDS.max ? seconds : 0;
+}
+
+/**
+ * The plan for the flashback video on its own: only its phrases are kept, with captions but no cards,
+ * zooms or explainers. It is made like any other video, then placed in front of the main one.
+ */
+export function flashbackPlan(plan: EditPlan, phrases: Phrase[]): EditPlan | null {
+  if (!flashbackSeconds(plan, phrases) || !plan.flashback) return null;
+  const { flashback: _flashback, explainers: _explainers, explainerStyle: _style, ...rest } = plan;
+  return {
+    ...rest,
+    cut: outsideParts([plan.flashback], phrases.length),
+    titleCard: "",
+    callouts: [],
+    zooms: [],
+    chapters: [],
+    endCard: false,
+  };
+}
 
 /** The parts of the clip a video keeps: one moment, the main moments, or null for the whole clip. */
 export function keptParts(content: { window?: ClipPart; parts?: ClipPart[] }): ClipPart[] | null {

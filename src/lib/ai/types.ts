@@ -413,6 +413,8 @@ export interface WritingModel {
       duration: number;
       /** For one video of the main moments, about this many seconds long, instead of separate shorts. */
       highlights?: number;
+      /** For a flashback hook: a single line from the video to play first, 2 to 9 seconds long. */
+      flashback?: boolean;
     },
   ): Promise<MomentsProposal>;
   /** The video editor turns a script into scenes for an animation: cartoon moments, or animated text cards. */

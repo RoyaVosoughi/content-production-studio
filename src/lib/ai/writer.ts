@@ -577,12 +577,32 @@ ${transcriptLines(phrases)}
       );
     },
 
-    findMoments(context, { title, phrases, duration, highlights }) {
+    findMoments(context, { title, phrases, duration, highlights, flashback }) {
       const intro = `{OWNER} filmed a ${Math.max(1, Math.round(duration / 60))}-minute video. Below is its transcript, split into numbered phrases. Each line is #number (start–end in seconds) text. Wherever you name a phrase, use its #number, never a time in seconds.`;
       const transcript = `<video_title>${title}</video_title>
 <transcript>
 ${transcriptLines(phrases)}
 </transcript>`;
+      if (flashback) {
+        return run(
+          "editor",
+          context,
+          `${intro}
+
+The video will open with a flashback hook: one short line taken from LATER in the video, played first, before it starts from the beginning, so a stranger wants to know how it gets there.
+
+Choose up to 3 such lines.
+
+Rules:
+- Each is one or two phrases, 3 to 8 seconds long in all, never more than 9: a surprising claim, a number, a result, a confession or a question. It must be complete: start where a sentence starts and end where it ends.
+- Choose from the middle or the end of the video, never from its first quarter, and never the call to action, a goodbye or a thanks.
+- It makes sense and is gripping with no context.
+- Put the strongest first, and score honestly. Put a short label in the title, and why it hooks in why. Write them in the language of the transcript.
+
+${transcript}`,
+          MomentsSchema,
+        );
+      }
       if (highlights) {
         return run(
           "editor",

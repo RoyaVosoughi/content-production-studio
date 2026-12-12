@@ -193,6 +193,10 @@ export type ReelData = {
   moments: Moment[];
   part: { from: number; to: number } | null;
   partDone: boolean;
+  /** Lines the editor proposed to play first, the one chosen, and whether you answered (a flashback is optional). */
+  flashbacks: Moment[];
+  flashback: { from: number; to: number } | null;
+  flashbackDone: boolean;
 };
 
 /**
@@ -223,6 +227,8 @@ export type EditPlan = {
   chapters: { phrase: number; title: string }[];
   /** A closing card asking viewers to follow or subscribe. */
   endCard: boolean;
+  /** A line from later in the clip, from one phrase to another, played first as a hook, before the video begins. */
+  flashback?: { from: number; to: number };
   /** fill crops to the frame; fit shows the whole picture over a blurred copy of itself. */
   framing: "fill" | "fit";
   /**
@@ -263,6 +269,8 @@ export type PieceContent = {
   /** Reels only: you asked for an opening card with the title, and for a closing card. */
   intro?: boolean;
   outro?: boolean;
+  /** Reels only: the line of the clip played first as a hook, by phrase numbers. */
+  flashback?: { from: number; to: number };
   /** Video only: the id of the uploaded clip. */
   footage?: string;
   edit?: EditPlan;

@@ -33,6 +33,8 @@ import {
   captionFile,
   chapterLines,
   cleanPlan,
+  flashbackPlan,
+  flashbackSeconds,
   keepRanges,
   levelsOf,
   pausesFromLevels,
@@ -180,6 +182,22 @@ describe("editing logic", () => {
     expect(cleaned.zooms).toEqual([1]);
     expect(cleaned.callouts).toEqual([{ phrase: 1, text: "Key" }]);
     expect(cleanPlan(plan({ cut: [2, 2, -1] }), 4).cut).toEqual([2]);
+  });
+
+  it("keeps a flashback line only when it is in the clip and short enough to be a hook", () => {
+    const last = phrases.length - 1;
+    expect(cleanPlan(plan({ flashback: { from: last - 1, to: last } }), phrases.length).flashback).toEqual({ from: last - 1, to: last });
+    expect(cleanPlan(plan({ flashback: { from: 2, to: 99 } }), phrases.length).flashback).toBeUndefined();
+    expect(cleanPlan(plan({ flashback: { from: 3, to: 1 } }), phrases.length).flashback).toBeUndefined();
+    // The last two phrases run three seconds; the whole clip is far too long for a hook.
+    expect(flashbackSeconds({ flashback: { from: last - 1, to: last } }, phrases)).toBeCloseTo(3, 0);
+    expect(flashbackSeconds({ flashback: { from: 0, to: last } }, phrases)).toBe(0);
+    expect(flashbackSeconds({}, phrases)).toBe(0);
+    // On its own, the flashback keeps only its phrase, with no cards.
+    const alone = flashbackPlan(plan({ flashback: { from: last - 1, to: last }, titleCard: "Title", endCard: true, zooms: [last] }), phrases)!;
+    expect(alone.cut).toEqual(Array.from({ length: last - 1 }, (_, index) => index));
+    expect(alone).toMatchObject({ titleCard: "", endCard: false, zooms: [], callouts: [] });
+    expect(alone.flashback).toBeUndefined();
   });
 
   it("writes YouTube chapters only when they follow YouTube's rules", () => {
@@ -423,6 +441,31 @@ describe("videos Sam films", () => {
     const [piece] = await getPieces(db, reel.ideaId);
     expect(piece.current.content.edit).toMatchObject({ titleCard: "Five hours back", endCard: true });
   });
+
+  it("plays a flashback line first, then the video from its start", async () => {
+    await upload(db, reel.id, 1);
+    await savePieceEdit(db, reel.id, 2, { body: "Caption #ai", title: "Five hours back", flashback: { from: 3, to: 4 } });
+    planEdit.mockResolvedValue({ level: "light", reason: "Clean.", cut: [], tightenPauses: false, titleCard: "", callouts: [], zooms: [], highlights: [], chapters: [] });
+    await planVideoEdit(deps, reel.id, 3, "ai");
+    let [piece] = await getPieces(db, reel.ideaId);
+    expect(piece.current.content.edit?.flashback).toEqual({ from: 3, to: 4 });
+    const withFlash = await makeVideo(db, reel.id, piece.currentVersion, fakeDraw);
+    await waitForJob(`render:${withFlash}`);
+    const long = await probe(path.join(dataDir, "videos", `${withFlash}.mp4`));
+
+    // The same edit without the flashback is that much shorter.
+    const { flashback: _flash, ...rest } = piece.current.content.edit!;
+    await savePieceEdit(db, reel.id, piece.currentVersion, { ...piece.current.content, edit: rest });
+    [piece] = await getPieces(db, reel.ideaId);
+    const without = await makeVideo(db, reel.id, piece.currentVersion, fakeDraw);
+    await waitForJob(`render:${without}`);
+    const short = await probe(path.join(dataDir, "videos", `${without}.mp4`));
+    expect(long).toMatchObject({ width: 1080, height: 1920, hasAudio: true });
+    expect(long.duration - short.duration).toBeGreaterThan(2);
+    expect(long.duration - short.duration).toBeLessThan(4.5);
+    const state = await videoState(db, reel.id, "reel", "en", piece.current.content);
+    expect(state.render?.status).toBe("ready");
+  }, 180_000);
 
   it("makes the finished video for the exact version, then lets Sam record posting it", async () => {
     await upload(db, reel.id, 1);

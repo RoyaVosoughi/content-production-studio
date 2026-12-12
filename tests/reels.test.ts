@@ -15,8 +15,10 @@ import {
   chooseBranch,
   chooseCoverTitle,
   chooseHook,
+  chooseFlashback,
   choosePart,
   findBestParts,
+  findFlashbacks,
   makeCover,
   partSeconds,
   proposeCoverTitles,
@@ -144,6 +146,8 @@ describe("the reel's steps", () => {
     expect(await stepOf(id)).toBe("clip");
     await readyClip(id);
     await choosePart(deps.db, id, null);
+    expect(await stepOf(id)).toBe("flashback");
+    await chooseFlashback(deps.db, id, null);
     expect(await stepOf(id)).toBe("caption");
     await expect(writeScript(deps, id)).rejects.toThrow(/hook/);
     await writeCaption(deps, id);
@@ -358,6 +362,8 @@ describe("a video you already have", () => {
     await readyClip(id);
     expect(await stepOf(id)).toBe("part");
     await choosePart(deps.db, id, null);
+    expect(await stepOf(id)).toBe("flashback");
+    await chooseFlashback(deps.db, id, null);
     expect(await stepOf(id)).toBe("caption");
 
     const fresh = await atBranch();
@@ -388,6 +394,8 @@ describe("a video you already have", () => {
     expect((await dataOf(id)).moments.map((moment) => moment.title)).toEqual(["The price story", "The opening"]);
     await choosePart(deps.db, id, 0);
     expect((await dataOf(id)).part).toEqual({ from: 6, to: 11 });
+    expect(await stepOf(id)).toBe("flashback");
+    await chooseFlashback(deps.db, id, null);
     expect(await stepOf(id)).toBe("caption");
     await reopenStep(deps.db, id, "part");
     expect((await dataOf(id)).part).toBeNull();
@@ -420,6 +428,45 @@ describe("a video you already have", () => {
     expect(data.moments).toEqual([]);
     expect(data.part).toBeNull();
     expect(await stepOf(id)).toBe("part");
+  });
+
+  it("lets the editor find a flashback line, and keeps your choice until the clip changes", async () => {
+    const id = await atClip();
+    await readyClip(id);
+    await choosePart(deps.db, id, null);
+    expect(await stepOf(id)).toBe("flashback");
+    const find = vi.fn(async () => ({
+      moments: [
+        { from: 14, to: 14, title: "The result", hook: "", why: "Gripping", score: 9 },
+        { from: 16, to: 16, title: "The price", hook: "", why: "A number", score: 7 },
+        // Too long for a hook: 12 seconds.
+        { from: 2, to: 3, title: "Too long", hook: "", why: "", score: 8 },
+      ],
+    }));
+    (deps.writer as unknown as { findMoments: unknown }).findMoments = find;
+    await findFlashbacks(deps, id);
+    expect(find).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ flashback: true }));
+    expect((await dataOf(id)).flashbacks.map((line) => line.title)).toEqual(["The result", "The price"]);
+    await chooseFlashback(deps.db, id, 1);
+    expect((await dataOf(id)).flashback).toEqual({ from: 16, to: 16 });
+    expect(await stepOf(id)).toBe("caption");
+    await expect(chooseFlashback(deps.db, id, 5)).rejects.toThrow(/no longer there/);
+    // A different clip has different phrases, so the line is asked for again.
+    await readyClip(id);
+    expect((await dataOf(id)).flashback).toBeNull();
+    expect((await dataOf(id)).flashbacks).toEqual([]);
+  });
+
+  it("can go without a flashback, and refuses a search before the clip is read", async () => {
+    const id = await atClip();
+    await expect(findFlashbacks(deps, id)).rejects.toThrow(/Wait until your clip is read/);
+    await readyClip(id);
+    await choosePart(deps.db, id, null);
+    await chooseFlashback(deps.db, id, null);
+    expect((await dataOf(id)).flashback).toBeNull();
+    expect(await stepOf(id)).toBe("caption");
+    (deps.writer as unknown as { findMoments: unknown }).findMoments = vi.fn(async () => ({ moments: [{ from: 0, to: 5, title: "Too long", hook: "", why: "", score: 5 }] }));
+    await expect(findFlashbacks(deps, id)).rejects.toThrow(/didn't find a line/);
   });
 
   it("only takes a clip for a video you already have", async () => {
@@ -460,6 +507,11 @@ describe("sending to publish", () => {
     await findBestParts(deps, id);
     // The best part comes first.
     await choosePart(deps.db, id, 0);
+    (deps.writer as unknown as { findMoments: unknown }).findMoments = vi.fn(async () => ({
+      moments: [{ from: 14, to: 14, title: "The result", hook: "", why: "Gripping", score: 9 }],
+    }));
+    await findFlashbacks(deps, id);
+    await chooseFlashback(deps.db, id, 0);
     await writeCaption(deps, id);
     await approveCaption(deps.db, id);
     await saveHashtags(deps.db, id, "bakery");
@@ -474,6 +526,7 @@ describe("sending to publish", () => {
     expect(post.current.content.title).toBe("Stop losing orders");
     expect(post.current.content.footage).toBe(clipId);
     expect(post.current.content.window).toEqual({ from: 6, to: 11 });
+    expect(post.current.content.flashback).toEqual({ from: 14, to: 14 });
     // The post's video editor finds the clip, because the idea took the pair id the clip was filed under.
     const [idea] = await deps.db.select().from(ideas).where(eq(ideas.id, ideaId));
     expect(idea.pairId).toBe((await dataOf(id)).pairId);

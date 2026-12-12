@@ -81,7 +81,7 @@ export function carouselStep(item: CarouselAnswers): CarouselStep | "done" {
  * The Reels steps. A new reel is filmed from a script written here; an existing video skips the
  * script. The raw video, its transcript, the edit, the captions and the render are on the post.
  */
-export const REEL_STEPS = ["topic", "fetch", "angle", "branch", "hook", "clip", "part", "script", "caption", "hashtags", "titles", "cover", "brief", "storyboard", "publish"] as const;
+export const REEL_STEPS = ["topic", "fetch", "angle", "branch", "hook", "clip", "part", "flashback", "script", "caption", "hashtags", "titles", "cover", "brief", "storyboard", "publish"] as const;
 export type ReelStep = (typeof REEL_STEPS)[number];
 
 type ReelAnswers = {
@@ -103,6 +103,7 @@ export function reelStep(item: ReelAnswers): ReelStep | "done" {
   if (data.hook === null) return "hook";
   if (data.branch === "existing" && !data.footageId) return "clip";
   if (data.branch === "existing" && !data.partDone) return "part";
+  if (data.branch === "existing" && !data.flashbackDone) return "flashback";
   if (data.branch === "new" && (!data.script || !data.scriptApproved)) return "script";
   if (data.caption === null || !data.captionApproved) return "caption";
   if (!data.hashtagsDone) return "hashtags";

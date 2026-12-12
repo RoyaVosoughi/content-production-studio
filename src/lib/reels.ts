@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
 import { readyClip } from "./content";
-import { cleanMoments, MOMENTS_MIN_CLIP } from "./video/edit";
+import { cleanMoments, FLASHBACK_MOMENT, MOMENTS_MIN_CLIP } from "./video/edit";
 import { isRunning, startProcessing, type Transcriber } from "./video/footage";
 import { agentForPlatform } from "./agents/roster";
 import { recordOwnerFeedback, recordSignal } from "./agents/team";
@@ -57,6 +57,9 @@ export const EMPTY_REEL: ReelData = {
   moments: [],
   part: null,
   partDone: false,
+  flashbacks: [],
+  flashback: null,
+  flashbackDone: false,
 };
 
 export const reelOf = (item: Pick<Item, "reel">): ReelData => ({ ...EMPTY_REEL, ...item.reel });
@@ -74,8 +77,10 @@ const ANSWERS: Partial<Record<ReelStep, Partial<ReelData>>> = {
   hook: { hook: null },
   // The pair id stays, so the clip you uploaded is still found; only the choice of the part is asked again.
   part: { moments: [], part: null, partDone: false },
-  clip: { footageId: null, moments: [], part: null, partDone: false },
-  branch: { branch: null, hooks: [], footageId: null, moments: [], part: null, partDone: false },
+  // A different clip has different phrases, so the line chosen from the old one no longer applies either.
+  flashback: { flashbacks: [], flashback: null, flashbackDone: false },
+  clip: { footageId: null, moments: [], part: null, partDone: false, flashbacks: [], flashback: null, flashbackDone: false },
+  branch: { branch: null, hooks: [], footageId: null, moments: [], part: null, partDone: false, flashbacks: [], flashback: null, flashbackDone: false },
 };
 // The clip and the part are not in this order: changing the hook or the script keeps the clip you uploaded.
 const ORDER: ReelStep[] = ["branch", "hook", "script", "caption", "hashtags", "titles", "cover", "brief", "storyboard"];
@@ -519,6 +524,34 @@ export async function choosePart(db: Db, id: string, index: number | null) {
   await save(db, id, { ...data, part: { from: moment.from, to: moment.to }, partDone: true });
 }
 
+/** Step (existing video): the editor proposes lines from later in the video to play first, as a hook. */
+export async function findFlashbacks({ db, writer }: StudioDeps, id: string) {
+  const item = await openReel(db, id);
+  const data = needBranch(item);
+  const clip = await readClipOf(db, data);
+  if (!clip) throw new StudioError("Wait until your clip is read, then look for a flashback line.");
+  const proposal = await writer.findMoments(await writingContext(db, item.language as Language), {
+    title: data.hook ?? item.topic,
+    phrases: clip.phrases.map((phrase, number) => ({ number, start: phrase.start, end: phrase.end, text: phrase.text })),
+    duration: clip.duration,
+    flashback: true,
+  });
+  const flashbacks = cleanMoments(proposal.moments, clip.phrases, FLASHBACK_MOMENT);
+  if (flashbacks.length === 0) throw new StudioError("The editor didn't find a line that works as a hook. Try again, or go without one.");
+  await save(db, id, { ...data, flashbacks, flashback: null, flashbackDone: false });
+}
+
+/** Step (existing video): the line to play first, or none when `index` is null. */
+export async function chooseFlashback(db: Db, id: string, index: number | null) {
+  const item = await openReel(db, id);
+  const data = needBranch(item);
+  if (!data.footageId) throw new StudioError("Upload your video first.");
+  if (index === null) return save(db, id, { ...data, flashback: null, flashbackDone: true });
+  const line = data.flashbacks[index];
+  if (!line) throw new StudioError("That line is no longer there. Reload and try again.");
+  await save(db, id, { ...data, flashback: { from: line.from, to: line.to }, flashbackDone: true });
+}
+
 /** What goes to the publish queue: the caption with its hashtags, the cover title and picture, and the script. */
 export function reelContent(item: Pick<Item, "reel">): PieceContent {
   const data = reelOf(item);
@@ -526,7 +559,9 @@ export function reelContent(item: Pick<Item, "reel">): PieceContent {
     body: captionWithTags(data.caption ?? "", data.hashtags),
     title: data.coverTitle ?? "",
     ...(data.script ? { script: data.script } : {}),
-    ...(data.branch === "existing" && data.footageId ? { footage: data.footageId, ...(data.part ? { window: data.part } : {}) } : {}),
+    ...(data.branch === "existing" && data.footageId
+      ? { footage: data.footageId, ...(data.part ? { window: data.part } : {}), ...(data.flashback ? { flashback: data.flashback } : {}) }
+      : {}),
     ...(data.cover ? { image: data.cover } : {}),
     ...(data.editBrief ? { editBrief: data.editBrief } : {}),
     ...(data.intro ? { intro: true } : {}),

@@ -620,6 +620,19 @@ export async function findReelPartsAction(_: ActionState, form: FormData) {
   });
 }
 
+export async function findReelFlashbacksAction(_: ActionState, form: FormData) {
+  return perform(async () => {
+    await reels.findFlashbacks(await studio.defaultDeps(), text(form, "itemId"));
+  });
+}
+
+export async function chooseReelFlashbackAction(_: ActionState, form: FormData) {
+  return perform(async () => {
+    const line = text(form, "line");
+    await reels.chooseFlashback(await getDb(), text(form, "itemId"), line === "none" ? null : Number(line));
+  });
+}
+
 export async function chooseReelPartAction(_: ActionState, form: FormData) {
   return perform(async () => {
     const part = text(form, "part");

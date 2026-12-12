@@ -14,6 +14,8 @@ import {
   captionFile,
   EXPLAINER_FADE,
   explainerWindows,
+  flashbackPlan,
+  flashbackSeconds,
   formatTime,
   keepRanges,
   outputDuration,
@@ -304,7 +306,7 @@ export const chromeDraw: DrawCards = async (pages) => {
 export function renderProblem(platform: VideoPlatform, content: PieceContent, clip: Clip | null): string | null {
   if (!content.footage || !clip) return "Upload your clip first.";
   if (!content.edit) return "Plan the edit first.";
-  const total = outputDuration(keepRanges(clip.phrases, content.edit, clip.duration, clip.silences));
+  const total = outputDuration(keepRanges(clip.phrases, content.edit, clip.duration, clip.silences)) + flashbackSeconds(content.edit, clip.phrases);
   if (total < 1) return "The edit removes almost everything. Keep more of the clip.";
   const max = VIDEO_FORMATS[platform].maxSeconds;
   if (total > max) return `The edited video is ${formatTime(total)} long. This network allows up to ${formatTime(max)}, so cut more.`;
@@ -334,6 +336,21 @@ export async function renderVideo(
     const ranges = keepRanges(clip.phrases, plan, clip.duration, clip.silences);
     const total = outputDuration(ranges);
     const { width, height } = VIDEO_FORMATS[platform];
+
+    // A flashback hook is a short video of its own, made first and placed in front of the main one.
+    const flash = flashbackPlan(plan, clip.phrases);
+    let flashFile: string | null = null;
+    let flashLength = 0;
+    if (flash) {
+      const flashRanges = keepRanges(clip.phrases, flash, clip.duration, clip.silences);
+      flashLength = outputDuration(flashRanges);
+      flashFile = path.join(/*turbopackIgnore: true*/ work, "flashback.mp4");
+      await writeFile(
+        /*turbopackIgnore: true*/ path.join(/*turbopackIgnore: true*/ work, "captions.ass"),
+        captionFile(captionChunks(clip.phrases, flash, clip.duration, platform, clip.silences), flash, platform, language, brand.colors.highlight),
+      );
+      await run(FFMPEG(), ffmpegArgs({ source, platform, plan: flash, ranges: flashRanges, zoom: null, cards: [], captions: flash.captions, output: flashFile }), { cwd: work });
+    }
 
     const windows = explainerWindows(clip.phrases, plan, ranges, total);
     const cards = cardsFor(clip.phrases, plan, ranges, total, windows).map((card, index) => ({
@@ -376,7 +393,18 @@ export async function renderVideo(
         },
       },
     );
-    await rename(/*turbopackIgnore: true*/ partial, videoFile(key));
+    if (flashFile) {
+      // Both were made the same way, so they join without being made again.
+      const list = path.join(/*turbopackIgnore: true*/ work, "join.txt");
+      const quote = (file: string) => `file '${file.replace(/\\/g, "/").replace(/'/g, "'\\''")}'`;
+      await writeFile(/*turbopackIgnore: true*/ list, [quote(flashFile), quote(partial)].join("\n"));
+      const joined = path.join(/*turbopackIgnore: true*/ VIDEO_DIR(), `${key}.join.mp4`);
+      await run(FFMPEG(), ["-hide_banner", "-y", "-f", "concat", "-safe", "0", "-i", list, "-c", "copy", "-movflags", "+faststart", joined], { cwd: work });
+      await rm(/*turbopackIgnore: true*/ partial, { force: true });
+      await rename(/*turbopackIgnore: true*/ joined, videoFile(key));
+    } else {
+      await rename(/*turbopackIgnore: true*/ partial, videoFile(key));
+    }
 
     if (THUMBNAIL_PLATFORMS.includes(platform)) {
       const size = thumbnailSize(platform);
@@ -393,7 +421,7 @@ export async function renderVideo(
       ]);
     }
 
-    await set({ status: "ready", progress: 1, duration: total, error: null });
+    await set({ status: "ready", progress: 1, duration: total + flashLength, error: null });
     await removeOldRenders(db, input.pieceId, key);
   } catch (error) {
     if (!(error instanceof StudioError)) console.error(error);
