@@ -127,7 +127,7 @@ export function CarouselItem({
       </p>
     ),
     preview: strip || null,
-    format: <p className="text-ink-soft">{c.formatSlidesDone}</p>,
+    format: <p className="text-ink-soft">{data.format === "video" ? (data.audio ? c.formatVideoSound : c.formatVideoSilent) : c.formatSlidesDone}</p>,
     caption: (
       <p dir={dir} className="whitespace-pre-wrap break-words">
         {data.caption}
@@ -320,8 +320,14 @@ export function CarouselItem({
               <SubmitButton name="format" value="video" pendingLabel={x.working}>
                 {c.formatVideo}
               </SubmitButton>
+              <div className="basis-full">
+                <label htmlFor="slide-audio" className="label">
+                  {c.videoAudio}
+                </label>
+                <input id="slide-audio" type="file" name="audio" accept="audio/mpeg,audio/mp4,audio/wav,audio/aac,audio/ogg,.mp3,.m4a,.wav,.aac,.ogg" className="mt-1 block max-w-full text-sm" />
+              </div>
             </ActionForm>
-            <p className="mt-2 text-xs text-ink-soft">{c.videoLater}</p>
+            <p className="mt-2 text-xs text-ink-soft">{c.videoHint}</p>
           </>
         );
       case "caption":

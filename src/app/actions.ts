@@ -11,6 +11,7 @@ import * as content from "@/lib/content";
 import { getDb } from "@/lib/db/client";
 import type { EditPlan } from "@/lib/db/schema";
 import { savePhoto } from "@/lib/media";
+import { saveSlideAudio } from "@/lib/video/slideshow";
 import * as news from "@/lib/news";
 import * as carousel from "@/lib/carousel";
 import * as reels from "@/lib/reels";
@@ -485,7 +486,11 @@ export async function approvePreviewAction(_: ActionState, form: FormData) {
 
 export async function chooseFormatAction(_: ActionState, form: FormData) {
   return perform(async () => {
-    await carousel.chooseFormat(await getDb(), text(form, "itemId"), text(form, "format"));
+    const format = text(form, "format");
+    // Music or a voice only matters for a video of the slides.
+    const file = form.get("audio");
+    const audio = format === "video" && file instanceof File && file.size > 0 ? await saveSlideAudio(file) : null;
+    await carousel.chooseFormat(await getDb(), text(form, "itemId"), format, audio);
   });
 }
 

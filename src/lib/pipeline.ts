@@ -1,6 +1,6 @@
 import { and, desc, eq, sql } from "drizzle-orm";
 import { agentForPlatform } from "./agents/roster";
-import { carouselContent, reopenCarousel, writeSlides } from "./carousel";
+import { carouselContent, carouselOf, carouselVideoContent, reopenCarousel, writeSlides } from "./carousel";
 import { reelContent, reelOf, reopenReel } from "./reels";
 import { describeEdit, recordOwnerFeedback } from "./agents/team";
 import type { Db } from "./db/client";
@@ -399,12 +399,17 @@ export async function sendToPublish(db: Db, id: string): Promise<{ ideaId: strin
   const reel = item.channel === "reels";
   const step = reel ? reelStep(item) : carousel ? carouselStep(item) : currentStep(item);
   if (step !== "publish") throw new StudioError("Finish the steps before this one first.");
-  const platform = platformFor(item);
-  const content = reel
-    ? reelContent(item)
-    : carousel
-      ? carouselContent(item)
-      : { ...itemContent(item), ...(item.template !== NO_IMAGE && item.image ? { image: item.image } : {}) };
+  // A carousel that goes out as a video becomes a Reel: its slides are made into a clip first.
+  const asVideo = carousel && carouselOf(item).format === "video";
+  const made = asVideo ? await carouselVideoContent(db, item) : null;
+  const platform = asVideo ? "reel" : platformFor(item);
+  const content = made
+    ? made.content
+    : reel
+      ? reelContent(item)
+      : carousel
+        ? carouselContent(item)
+        : { ...itemContent(item), ...(item.template !== NO_IMAGE && item.image ? { image: item.image } : {}) };
   const problem = carousel || reel || platform === "story" ? contentProblem(platform, content) : null;
   if (problem) throw new StudioError(problem);
   if (content.body.length > BODY_LIMITS[platform]) throw new StudioError(`This is too long for ${PLATFORM_NAMES[platform]}.`);
@@ -415,8 +420,8 @@ export async function sendToPublish(db: Db, id: string): Promise<{ ideaId: strin
     title,
     hook: reelOf(item).hook ?? "",
     // An article is outlined by its summary, a reel by what it says, a short post by its paragraphs.
-    mainPoints: (content.slides
-      ? content.slides.slice(1).map((slide) => slide.title)
+    mainPoints: ((content.slides ?? (asVideo ? carouselOf(item).slides : null))
+      ? (content.slides ?? carouselOf(item).slides ?? []).slice(1).map((slide) => slide.title)
       : content.script
         ? content.script.map((part) => part.say)
         : content.excerpt
@@ -431,7 +436,7 @@ export async function sendToPublish(db: Db, id: string): Promise<{ ideaId: strin
     const [idea] = await tx
       .insert(ideas)
       // A clip uploaded in the Reels tab is filed under this pair id, so the post finds it.
-      .values({ ...(reel && reelOf(item).pairId ? { pairId: reelOf(item).pairId! } : {}), language: item.language, title, hook: "", angle: item.angle ?? "", whyNow: "", pillar: "", sources, status: "approved" })
+      .values({ ...(made ? { pairId: made.pairId } : reel && reelOf(item).pairId ? { pairId: reelOf(item).pairId! } : {}), language: item.language, title, hook: "", angle: item.angle ?? "", whyNow: "", pillar: "", sources, status: "approved" })
       .returning({ id: ideas.id });
     await tx.insert(scenarios).values({ ideaId: idea.id, currentVersion: 1, approvedVersion: 1, channels: null });
     await tx.insert(scenarioVersions).values({ ideaId: idea.id, version: 1, content: scenario, origin: "edit" });

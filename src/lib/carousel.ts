@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
 import { agentForPlatform } from "./agents/roster";
 import { recordOwnerFeedback } from "./agents/team";
@@ -8,7 +9,11 @@ import { StudioError } from "./errors";
 import type { Language } from "./language";
 import { isGoal, type CarouselStep } from "./pipeline-steps";
 import { contentProblem, INSTAGRAM_HASHTAG_LIMIT, BODY_LIMITS, SLIDE_LIMITS } from "./platforms";
+import { requireProfile } from "./profile";
+import { renderSlides } from "./render";
 import { hasPlaceholder } from "./scenario";
+import { slideBrand } from "./slides";
+import { addSlideshowClip, slideAudioPath, slideshowPlan } from "./video/slideshow";
 import { writingContext, type StudioDeps } from "./studio";
 
 // The Carousel tab's steps after the angle: slide texts, a picture for each slide, the look, the
@@ -29,6 +34,7 @@ export const EMPTY_CAROUSEL: CarouselData = {
   imagesDone: false,
   previewApproved: false,
   format: null,
+  audio: null,
   caption: null,
   captionApproved: false,
   hashtags: [],
@@ -44,7 +50,7 @@ const ANSWERS: Partial<Record<CarouselStep, Partial<CarouselData>>> = {
   cover: { coverDone: false },
   hashtags: { hashtagsDone: false },
   caption: { caption: null, captionApproved: false, hashtags: [], hashtagsDone: false, coverTitles: [], coverDone: false },
-  format: { format: null },
+  format: { format: null, audio: null },
   preview: { previewApproved: false },
   images: { imagesDone: false },
   slides: { slidesApproved: false },
@@ -224,13 +230,12 @@ export async function approvePreview(db: Db, id: string) {
   await save(db, id, { ...data, ...clearedFrom("format"), previewApproved: true });
 }
 
-/** Step 6. Slides are posted as they are; a video of them is made in the Reels tab's steps, not built yet. */
-export async function chooseFormat(db: Db, id: string, format: string) {
+/** Step 6. The slides go out as they are, or as a video of them with optional music or a voice (a file name from saveSlideAudio). */
+export async function chooseFormat(db: Db, id: string, format: string, audio: string | null = null) {
   const { data } = await approvedSlides(db, id);
   if (!data.previewApproved) throw new StudioError("Look at the slides first.");
-  if (format === "video") throw new StudioError("Making a video from the slides comes with the Reels steps. Post them as slides for now.");
-  if (format !== "slides") throw new StudioError("Choose a format.");
-  await save(db, id, { ...data, ...clearedFrom("caption"), format });
+  if (format !== "slides" && format !== "video") throw new StudioError("Choose a format.");
+  await save(db, id, { ...data, ...clearedFrom("caption"), format, audio: format === "video" ? audio : null });
 }
 
 /** The tags as one line of words with a # in front, the way they go under the caption. */
@@ -361,6 +366,21 @@ export async function reopenCarousel(db: Db, id: string, step: CarouselStep) {
   if (step === "angle") return db.update(studioItems).set({ angle: null, carousel: null, updatedAt: new Date() }).where(eq(studioItems.id, id));
   if (!ORDER.includes(step)) throw new StudioError("That step can't be opened again.");
   await save(db, id, { ...data, ...clearedFrom(step) });
+}
+
+/**
+ * What goes to the publish queue for a carousel posted as a video: the slides made into a clip, which the
+ * video editor then finishes like any filmed clip, so it is a Reel like the others.
+ */
+export async function carouselVideoContent(db: Db, item: Item): Promise<{ content: PieceContent; pairId: string }> {
+  const data = carouselOf(item);
+  const language = item.language as Language;
+  const slides = data.slides ?? [];
+  const images = await renderSlides({ body: "", slides, ...(data.look ? { look: data.look } : {}) }, language, slideBrand(await requireProfile(db)));
+  const pairId = randomUUID();
+  const title = (slides[0]?.title || item.topic).slice(0, 100);
+  const footage = await addSlideshowClip(db, { pairId, language, images, audio: data.audio ? slideAudioPath(data.audio) : null, name: `${title}.mp4` });
+  return { pairId, content: { body: captionWithTags(data.caption ?? "", data.hashtags), title, footage, edit: slideshowPlan() } };
 }
 
 /** What goes to the publish queue: the slides with their pictures and look, and the caption with its hashtags. */

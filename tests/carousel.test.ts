@@ -1,4 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WritingModel } from "@/lib/ai/types";
 import {
   approveCaption,
@@ -19,7 +22,10 @@ import {
   writeCaption,
   writeSlides,
 } from "@/lib/carousel";
-import { getPieces } from "@/lib/content";
+import { eq } from "drizzle-orm";
+import { getPieces, readyClip } from "@/lib/content";
+import { footage } from "@/lib/db/schema";
+import { footagePath } from "@/lib/video/footage";
 import { answerAngle, chooseGoal, requireItem, reopenStep, sendToPublish, startFromInput } from "@/lib/pipeline";
 import { carouselStep } from "@/lib/pipeline-steps";
 import { slideHtml } from "@/lib/slides";
@@ -27,6 +33,36 @@ import type { StudioDeps } from "@/lib/studio";
 import { approveTemplate, createTemplate } from "@/lib/template-library";
 import { LOOK_DEFAULT } from "@/lib/templates";
 import { studioDb } from "./fixtures/brand";
+
+// Drawing the slides needs a browser, which these tests don't need: four small pictures stand in for them.
+vi.mock("@/lib/render", async () => {
+  const { mkdtemp, readFile: read } = await import("node:fs/promises");
+  const { tmpdir: tmp } = await import("node:os");
+  const { default: p } = await import("node:path");
+  const { FFMPEG: ffmpeg, run: exec } = await import("@/lib/video/tools");
+  return {
+    renderSlides: async (content: { slides?: unknown[] }) => {
+      const dir = await mkdtemp(p.join(tmp(), "slides-"));
+      const out: Buffer[] = [];
+      for (const [index] of (content.slides ?? []).entries()) {
+        const file = p.join(dir, `${index}.jpg`);
+        await exec(ffmpeg(), ["-y", "-v", "error", "-f", "lavfi", "-i", "color=c=navy:s=216x270", "-frames:v", "1", file]);
+        out.push(await read(file));
+      }
+      return out;
+    },
+  };
+});
+
+const dataDir = mkdtempSync(path.join(tmpdir(), "carousel-video-"));
+const previousDataDir = process.env.VIDEO_DATA_DIR;
+beforeAll(() => {
+  process.env.VIDEO_DATA_DIR = dataDir;
+});
+afterAll(() => {
+  if (previousDataDir === undefined) delete process.env.VIDEO_DATA_DIR;
+  else process.env.VIDEO_DATA_DIR = previousDataDir;
+});
 
 const SLIDES = [
   { title: "Stop losing orders", text: "" },
@@ -197,12 +233,42 @@ describe("the pictures and style", () => {
 });
 
 describe("the format", () => {
-  it("is slides; a video of the slides waits for the Reels steps", async () => {
+  it("can be a video of the slides, which goes on to the caption", async () => {
     const id = await withSlides();
     await finishImages(deps.db, id);
     await approvePreview(deps.db, id);
-    await expect(chooseFormat(deps.db, id, "video")).rejects.toThrow(/Reels/);
-    expect(await stepOf(id)).toBe("format");
+    await expect(chooseFormat(deps.db, id, "gif")).rejects.toThrow(/Choose a format/);
+    await chooseFormat(deps.db, id, "video");
+    expect(await stepOf(id)).toBe("caption");
+    expect(await dataOf(id)).toMatchObject({ format: "video", audio: null });
+    // Choosing slides afterwards drops the sound.
+    await chooseFormat(deps.db, id, "slides", "ignored.mp3");
+    expect(await dataOf(id)).toMatchObject({ format: "slides", audio: null });
+  });
+
+  it("is sent as a Reel whose clip is the slides, ready for the video editor", async () => {
+    const id = await withSlides();
+    await finishImages(deps.db, id);
+    await approvePreview(deps.db, id);
+    await chooseFormat(deps.db, id, "video");
+    await writeCaption(deps, id);
+    await approveCaption(deps.db, id);
+    await saveHashtags(deps.db, id, "#bakery #orders");
+    await proposeCoverTitles(deps, id);
+    await chooseCoverTitle(deps.db, id, "Stop losing orders");
+    const { ideaId } = await sendToPublish(deps.db, id);
+    const [piece] = await getPieces(deps.db, ideaId);
+    expect(piece.platform).toBe("reel");
+    const content = piece.current.content;
+    expect(content.body).toContain("#bakery");
+    expect(content.edit).toMatchObject({ framing: "fit", captions: false, endCard: false });
+    const [clip] = await deps.db.select().from(footage).where(eq(footage.id, content.footage!));
+    expect(clip).toMatchObject({ status: "ready", phrases: [] });
+    // Four slides of four seconds each.
+    expect(clip.duration).toBeGreaterThan(15.5);
+    expect(clip.duration).toBeLessThan(16.6);
+    expect(await readyClip(deps.db, clip.id)).not.toBeNull();
+    expect(footagePath(clip.file)).not.toBeNull();
   });
 });
 

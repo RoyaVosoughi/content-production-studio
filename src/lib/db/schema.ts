@@ -141,6 +141,8 @@ export type CarouselData = {
   imagesDone: boolean;
   previewApproved: boolean;
   format: "slides" | "video" | null;
+  /** A video of the slides only: the music or voice laid under it, by its file name, or null for none. */
+  audio?: string | null;
   caption: string | null;
   captionApproved: boolean;
   /** Without the # sign. Done once you have seen them and the count was checked. */
