@@ -11,7 +11,9 @@ import {
   discardItemAction,
   makeReelCoverAction,
   reelHooksAction,
+  approveStoryboardAction,
   reelTitlesAction,
+  saveReelBriefAction,
   reopenStepAction,
   saveReelCaptionAction,
   saveReelHashtagsAction,
@@ -29,7 +31,7 @@ import type { Strings } from "@/lib/i18n";
 import { textDirection, uiLocale, type UiLanguage } from "@/lib/language";
 import { GOALS, REEL_STEPS, reelStep, type ReelStep } from "@/lib/pipeline-steps";
 import { INSTAGRAM_HASHTAG_LIMIT } from "@/lib/platforms";
-import { reelOf, SCRIPT_LIMITS } from "@/lib/reels";
+import { BRIEF_LIMIT, partSeconds, reelOf, SCRIPT_LIMITS } from "@/lib/reels";
 import { slideBrand } from "@/lib/slides";
 import type { Template } from "@/lib/template-library";
 import { ActionForm, SubmitButton } from "./action-form";
@@ -38,7 +40,7 @@ import { ImageFrame } from "./post-image-editor";
 type Item = typeof studioItems.$inferSelect;
 
 /** The steps that can be opened again once answered. The others follow from these. */
-const REOPENABLE: ReelStep[] = ["topic", "angle", "branch", "hook", "script", "caption", "hashtags", "titles", "cover"];
+const REOPENABLE: ReelStep[] = ["topic", "angle", "branch", "hook", "script", "caption", "hashtags", "titles", "cover", "brief", "storyboard"];
 /** Empty rows at the end of the script, for parts you want to add. */
 const SPARE_PARTS = 2;
 
@@ -120,6 +122,13 @@ export function ReelItem({
         {cover}
       </>
     ),
+    brief: (
+      <>
+        {data.editBrief ? <p dir="auto" className="whitespace-pre-line">{data.editBrief}</p> : <p className="text-ink-soft">{r.briefNone}</p>}
+        <p className="mt-1 text-ink-soft">{[data.intro && r.briefIntro, data.outro && r.briefOutro].filter(Boolean).join(" · ") || r.briefNoCards}</p>
+      </>
+    ),
+    storyboard: <p className="text-ink-soft">{r.storyboardDone.replace("{count}", number(data.script?.length ?? 0))}</p>,
     publish: (
       <p>
         {x.sentDone}{" "}
@@ -423,6 +432,55 @@ export function ReelItem({
             </div>
           </ActionForm>
         );
+      case "brief":
+        return (
+          <ActionForm action={saveReelBriefAction}>
+            {hidden}
+            <label className="label block" htmlFor="brief">
+              {r.briefAsk}
+            </label>
+            <textarea id="brief" name="brief" rows={4} maxLength={BRIEF_LIMIT} dir="auto" defaultValue={data.editBrief} className="field mt-1" placeholder={r.briefPlaceholder} />
+            <label className="mt-3 flex items-center gap-2">
+              <input type="checkbox" name="intro" defaultChecked={data.intro} />
+              {r.briefIntro}
+            </label>
+            <label className="mt-1 flex items-center gap-2">
+              <input type="checkbox" name="outro" defaultChecked={data.outro} />
+              {r.briefOutro}
+            </label>
+            <div className="mt-3">
+              <SubmitButton pendingLabel={x.working} className="btn-primary">
+                {r.briefSave}
+              </SubmitButton>
+            </div>
+          </ActionForm>
+        );
+      case "storyboard": {
+        const shots = data.script ?? [];
+        const total = shots.reduce((sum, part) => sum + partSeconds(part.say), 0);
+        return (
+          <ActionForm action={approveStoryboardAction}>
+            {hidden}
+            <p className="mb-2 text-ink-soft">{r.storyboardAsk.replace("{seconds}", number(total))}</p>
+            <ol className="grid gap-3 sm:grid-cols-2" data-storyboard>
+              {shots.map((part, index) => (
+                <li key={index} className="rounded-lg border border-mist p-3" data-shot={index + 1}>
+                  <p className="label">
+                    {r.storyboardShot.replace("{n}", number(index + 1))} · {r.storyboardSeconds.replace("{seconds}", number(partSeconds(part.say)))}
+                  </p>
+                  <p className="mt-1 font-medium" dir={dir}>{part.say}</p>
+                  <p className="mt-1 text-ink-soft" dir={dir}>{part.show || r.storyboardNoShow}</p>
+                </li>
+              ))}
+            </ol>
+            <div className="mt-3">
+              <SubmitButton pendingLabel={x.working} className="btn-primary">
+                {r.storyboardApprove}
+              </SubmitButton>
+            </div>
+          </ActionForm>
+        );
+      }
       case "publish":
         return (
           <>
@@ -459,7 +517,7 @@ export function ReelItem({
       <ol className="mt-6 space-y-3">
         {REEL_STEPS.map((id, index) => {
           // An existing video has no script to write.
-          if (id === "script" && data.branch === "existing") return null;
+          if ((id === "script" || id === "storyboard") && data.branch === "existing") return null;
           const here = step === id;
           const done = index < at;
           return (

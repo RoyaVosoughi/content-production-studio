@@ -412,6 +412,18 @@ describe("videos Sam films", () => {
     expect(planEdit.mock.calls[0][1].phrases[2]).toMatchObject({ number: 2, text: "Let me start again." });
   });
 
+  it("reads the edit brief from the Reels tab, and always shows the opening and closing cards you asked for", async () => {
+    await upload(db, reel.id, 1);
+    await savePieceEdit(db, reel.id, 2, { body: "Caption #ai", title: "Five hours back", editBrief: "Show my screen while I say the price.", intro: true, outro: true });
+    planEdit.mockResolvedValue({ level: "light", reason: "Clean take.", cut: [], tightenPauses: false, titleCard: "", callouts: [], zooms: [], highlights: [], chapters: [] });
+    await planVideoEdit(deps, reel.id, 3, "ai", "Keep it quick.");
+    const request = planEdit.mock.calls[0][1].request as string;
+    expect(request).toContain("Show my screen while I say the price.");
+    expect(request).toContain("Keep it quick.");
+    const [piece] = await getPieces(db, reel.ideaId);
+    expect(piece.current.content.edit).toMatchObject({ titleCard: "Five hours back", endCard: true });
+  });
+
   it("makes the finished video for the exact version, then lets Sam record posting it", async () => {
     await upload(db, reel.id, 1);
     await planVideoEdit(deps, reel.id, 2, "simple");

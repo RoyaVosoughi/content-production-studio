@@ -179,6 +179,14 @@ export type ReelData = {
   /** The library template the cover took its look from, for showing. */
   styleName: string;
   coverDone: boolean;
+  /** What goes beside what, in your words, for the editor on the post. May stay empty. */
+  editBrief: string;
+  /** An opening card with the cover title, and a closing card asking viewers to follow. */
+  intro: boolean;
+  outro: boolean;
+  briefDone: boolean;
+  /** A new video only: you looked at the shots and agreed to film them. */
+  storyboardDone: boolean;
 };
 
 /**
@@ -244,6 +252,11 @@ export type PieceContent = {
   image?: PostImage;
   /** Video only: the script and shot list to film from. */
   script?: ScriptPart[];
+  /** Reels only: what goes beside what, written before filming or editing. The edit planner reads it. */
+  editBrief?: string;
+  /** Reels only: you asked for an opening card with the title, and for a closing card. */
+  intro?: boolean;
+  outro?: boolean;
   /** Video only: the id of the uploaded clip. */
   footage?: string;
   edit?: EditPlan;

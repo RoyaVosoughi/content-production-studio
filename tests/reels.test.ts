@@ -5,12 +5,15 @@ import { answerAngle, chooseGoal, requireItem, reopenStep, sendToPublish, startF
 import { reelStep } from "@/lib/pipeline-steps";
 import {
   approveCaption,
+  approveStoryboard,
   approveScript,
   chooseBranch,
   chooseCoverTitle,
   chooseHook,
   makeCover,
+  partSeconds,
   proposeCoverTitles,
+  saveBrief,
   saveCaption,
   saveHashtags,
   saveScript,
@@ -85,6 +88,8 @@ async function finishedNew() {
   await proposeCoverTitles(deps, id);
   await chooseCoverTitle(deps.db, id, "Stop losing orders");
   await makeCover(deps.db, id, null);
+  await saveBrief(deps.db, id, "", false, false);
+  await approveStoryboard(deps.db, id);
   return id;
 }
 
@@ -116,6 +121,11 @@ describe("the reel's steps", () => {
     await chooseCoverTitle(deps.db, id, "A better cover");
     expect(await stepOf(id)).toBe("cover");
     await makeCover(deps.db, id, null);
+    expect(await stepOf(id)).toBe("brief");
+    await saveBrief(deps.db, id, "", false, false);
+    // A new video's shots are looked at before anything is filmed.
+    expect(await stepOf(id)).toBe("storyboard");
+    await approveStoryboard(deps.db, id);
     expect(await stepOf(id)).toBe("publish");
   });
 
@@ -250,6 +260,49 @@ describe("going back", () => {
   });
 });
 
+describe("the edit brief and the shots", () => {
+  /** A new video taken to the brief. */
+  async function atBrief() {
+    const id = await finishedNew();
+    await reopenStep(deps.db, id, "brief");
+    return id;
+  }
+
+  it("keeps what you wrote when an earlier step is opened again, but asks to agree again", async () => {
+    const id = await atBrief();
+    await saveBrief(deps.db, id, "  Show my screen while I say the price.  ", true, true);
+    expect(await dataOf(id)).toMatchObject({ editBrief: "Show my screen while I say the price.", intro: true, outro: true, briefDone: true });
+    await reopenStep(deps.db, id, "storyboard");
+    expect(await stepOf(id)).toBe("storyboard");
+    await reopenStep(deps.db, id, "brief");
+    expect(await stepOf(id)).toBe("brief");
+    expect((await dataOf(id)).editBrief).toBe("Show my screen while I say the price.");
+  });
+
+  it("goes to the post with the brief and the cards you asked for", async () => {
+    const id = await atBrief();
+    await saveBrief(deps.db, id, "Show my screen while I say the price.", true, false);
+    await approveStoryboard(deps.db, id);
+    const { ideaId } = await sendToPublish(deps.db, id);
+    const [post] = (await getPieces(deps.db, ideaId)).filter((piece) => piece.platform === "reel");
+    expect(post.current.content).toMatchObject({ editBrief: "Show my screen while I say the price.", intro: true });
+    expect(post.current.content.outro).toBeUndefined();
+  });
+
+  it("won't take the brief before the cover, or agree shots for a video you already have", async () => {
+    const id = await atBranch();
+    await chooseBranch(deps, id, "existing");
+    await expect(saveBrief(deps.db, id, "x", false, false)).rejects.toThrow(/cover first/);
+    await expect(approveStoryboard(deps.db, id)).rejects.toThrow(/script/);
+  });
+
+  it("times each shot from the words said", () => {
+    expect(partSeconds("one two three four five")).toBe(2);
+    expect(partSeconds(Array(25).fill("word").join(" "))).toBe(10);
+    expect(partSeconds("")).toBe(2);
+  });
+});
+
 describe("sending to publish", () => {
   it("makes one Instagram Reel post with the caption, cover title, cover picture and script", async () => {
     const id = await finishedNew();
@@ -274,6 +327,9 @@ describe("sending to publish", () => {
     await saveHashtags(deps.db, id, "bakery");
     await chooseCoverTitle(deps.db, id, "Stop losing orders");
     await makeCover(deps.db, id, null);
+    await saveBrief(deps.db, id, "", false, false);
+    // An existing video has no shots to look at.
+    expect(await stepOf(id)).toBe("publish");
     const { ideaId } = await sendToPublish(deps.db, id);
     const [post] = (await getPieces(deps.db, ideaId)).filter((piece) => piece.platform === "reel");
     expect(post.current.content.script).toBeUndefined();

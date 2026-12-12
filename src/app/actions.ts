@@ -608,6 +608,18 @@ export async function makeReelCoverAction(_: ActionState, form: FormData) {
   });
 }
 
+export async function saveReelBriefAction(_: ActionState, form: FormData) {
+  return perform(async () => {
+    await reels.saveBrief(await getDb(), text(form, "itemId"), text(form, "brief"), form.get("intro") === "on", form.get("outro") === "on");
+  });
+}
+
+export async function approveStoryboardAction(_: ActionState, form: FormData) {
+  return perform(async () => {
+    await reels.approveStoryboard(await getDb(), text(form, "itemId"));
+  });
+}
+
 export async function sendItemAction(_: ActionState, form: FormData) {
   return perform(async () => {
     await pipeline.sendToPublish(await getDb(), text(form, "itemId"));

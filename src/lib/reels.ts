@@ -43,12 +43,20 @@ export const EMPTY_REEL: ReelData = {
   cover: null,
   styleName: "",
   coverDone: false,
+  editBrief: "",
+  intro: false,
+  outro: false,
+  briefDone: false,
+  storyboardDone: false,
 };
 
 export const reelOf = (item: Pick<Item, "reel">): ReelData => ({ ...EMPTY_REEL, ...item.reel });
 
 /** The steps in the order they come, and the answers each one leaves behind. */
 const ANSWERS: Partial<Record<ReelStep, Partial<ReelData>>> = {
+  // What you wrote in the brief stays; only the agreement to it is asked for again.
+  storyboard: { storyboardDone: false },
+  brief: { briefDone: false, storyboardDone: false },
   cover: { cover: null, styleName: "", coverDone: false },
   titles: { coverTitle: null, cover: null, styleName: "", coverDone: false },
   hashtags: { hashtagsDone: false },
@@ -57,7 +65,7 @@ const ANSWERS: Partial<Record<ReelStep, Partial<ReelData>>> = {
   hook: { hook: null },
   branch: { branch: null, hooks: [] },
 };
-const ORDER: ReelStep[] = ["branch", "hook", "script", "caption", "hashtags", "titles", "cover"];
+const ORDER: ReelStep[] = ["branch", "hook", "script", "caption", "hashtags", "titles", "cover", "brief", "storyboard"];
 
 /** What a step's answer clears, and every step after it. */
 function clearedFrom(step: ReelStep): Partial<ReelData> {
@@ -377,6 +385,29 @@ export async function makeCover(db: Db, id: string, templateId: string | null, p
   await save(db, id, { ...data, cover, styleName, coverDone: true });
 }
 
+export const BRIEF_LIMIT = 1500;
+
+/** Step 11: what goes beside what, and whether the video opens and closes with a card. The brief may stay empty. */
+export async function saveBrief(db: Db, id: string, brief: string, intro: boolean, outro: boolean) {
+  const item = await openReel(db, id);
+  const data = needBranch(item);
+  if (!data.coverDone) throw new StudioError("Make the cover first.");
+  const editBrief = clip(brief, BRIEF_LIMIT);
+  await save(db, id, { ...data, editBrief, intro, outro, briefDone: true, storyboardDone: false });
+}
+
+/** Seconds a part takes to say, at a calm pace, never shorter than a moment. */
+export const partSeconds = (say: string) => Math.max(2, Math.round(say.split(/\s+/).filter(Boolean).length / 2.5));
+
+/** Step 12 (new video): you looked at the shots in order and agree to film them. */
+export async function approveStoryboard(db: Db, id: string) {
+  const item = await openReel(db, id);
+  const data = needBranch(item);
+  if (data.branch !== "new" || !data.script || !data.scriptApproved) throw new StudioError("A script has to be approved first.");
+  if (!data.briefDone) throw new StudioError("Write the edit brief first.");
+  await save(db, id, { ...data, storyboardDone: true });
+}
+
 /** Opens an earlier step again. Whatever was built on its answer is done again too. */
 export async function reopenReel(db: Db, id: string, step: ReelStep) {
   const item = await openReel(db, id);
@@ -395,5 +426,8 @@ export function reelContent(item: Pick<Item, "reel">): PieceContent {
     title: data.coverTitle ?? "",
     ...(data.script ? { script: data.script } : {}),
     ...(data.cover ? { image: data.cover } : {}),
+    ...(data.editBrief ? { editBrief: data.editBrief } : {}),
+    ...(data.intro ? { intro: true } : {}),
+    ...(data.outro ? { outro: true } : {}),
   };
 }

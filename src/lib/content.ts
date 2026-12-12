@@ -812,7 +812,8 @@ export async function planVideoEdit(
         .filter((phrase) => !outside.includes(phrase.number)),
       duration: parts ? partsSeconds(parts, clip.phrases) : clip.duration,
       samples: await samplesForEdit(db, piece.platform),
-      request: request.trim().slice(0, 2000),
+      // What you wrote in the Reels tab about what goes beside what comes first, then any request now.
+      request: [old.content.editBrief ? `Edit brief from the owner: ${old.content.editBrief}` : "", request.trim()].filter(Boolean).join("\n").slice(0, 2000),
     });
     const { explainers = [], ...rest } = proposal;
     plan = {
@@ -829,6 +830,10 @@ export async function planVideoEdit(
       explainerStyle: explainerStyleFor(request, old.content.edit?.explainerStyle),
     };
   }
+  // An opening or closing card you asked for in the Reels tab always shows.
+  const title = old.content.title?.trim() ?? "";
+  if (old.content.intro && title) plan = { ...plan, titleCard: title };
+  if (old.content.outro) plan = { ...plan, endCard: true };
   await addVersion(db, pieceId, basedOn, { ...old.content, edit: cleanPlan(plan, clip.phrases.length) }, mode === "ai" ? "ai" : "edit", old.scenarioVersion);
 }
 
