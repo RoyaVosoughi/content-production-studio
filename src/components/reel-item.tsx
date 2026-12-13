@@ -538,6 +538,10 @@ export function ReelItem({
               <SubmitButton pendingLabel={x.working} className="btn-primary">
                 {r.coverMake}
               </SubmitButton>
+              <SubmitButton name="ai" value="1" pendingLabel={x.working} className="btn-quiet ms-2">
+                {x.aiPicture}
+              </SubmitButton>
+              <p className="mt-1 text-xs text-ink-soft">{x.aiPictureNote}</p>
             </div>
           </ActionForm>
         );

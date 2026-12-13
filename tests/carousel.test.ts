@@ -17,6 +17,7 @@ import {
   saveCaption,
   saveHashtags,
   saveSlides,
+  setSlideAiPicture,
   setSlidePhoto,
   undoSlides,
   writeCaption,
@@ -209,6 +210,18 @@ describe("the pictures and style", () => {
     expect((await dataOf(id)).slides![1].photo).toBe("photo.jpg");
     await approveSlides(deps.db, id, await version(id));
     await expect(setSlidePhoto(deps.db, id, 9, "photo.jpg")).rejects.toThrow(/doesn't exist/);
+  });
+
+  it("can get an AI picture behind one slide, made from that slide's words", async () => {
+    const id = await withSlides();
+    const generate = vi.fn(async (_prompt: string) => "made.png");
+    await setSlideAiPicture(deps.db, id, 1, generate);
+    expect(generate.mock.calls[0][0]).toContain((await dataOf(id)).slides![1].title);
+    expect((await dataOf(id)).slides!.map((slide) => slide.photo)).toEqual([undefined, "made.png", undefined, undefined]);
+    await expect(setSlideAiPicture(deps.db, id, 9, generate)).rejects.toThrow(/doesn't exist/);
+    // A picture maker that fails leaves the slides as they were.
+    await expect(setSlideAiPicture(deps.db, id, 2, async () => { throw new Error("limit"); })).rejects.toThrow("limit");
+    expect((await dataOf(id)).slides![2].photo).toBeUndefined();
   });
 
   it("take the look of an approved carousel template, copied, and nothing else", async () => {

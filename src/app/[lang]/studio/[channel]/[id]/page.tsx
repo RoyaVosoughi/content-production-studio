@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 import {
   answerAngleAction,
+  aiItemPictureAction,
   approveImageAction,
   chooseGoalAction,
   chooseTemplateAction,
@@ -241,6 +242,10 @@ export default async function ItemPage({ params }: { params: Promise<{ lang: str
                   <SubmitButton pendingLabel={x.working} className="btn-primary">
                     {x.storyMake}
                   </SubmitButton>
+                  <SubmitButton name="ai" value="1" pendingLabel={x.working} className="btn-quiet ms-2">
+                    {x.aiPicture}
+                  </SubmitButton>
+                  <p className="mt-1 text-xs text-ink-soft">{x.aiPictureNote}</p>
                 </div>
               </ActionForm>
               <div className="mt-5 border-t border-mist pt-4">
@@ -279,7 +284,11 @@ export default async function ItemPage({ params }: { params: Promise<{ lang: str
                     {t.postImage.kinds[kind]}
                   </SubmitButton>
                 ))}
+                <SubmitButton name="ai" value="1" pendingLabel={x.working} className="btn-quiet">
+                  {x.aiPicture}
+                </SubmitButton>
               </div>
+              <p className="mt-1 text-xs text-ink-soft">{x.aiPictureNote}</p>
             </ActionForm>
             <ActionForm action={chooseTemplateAction} className="mt-2">
               {hidden}
@@ -304,6 +313,13 @@ export default async function ItemPage({ params }: { params: Promise<{ lang: str
               saveAction={saveItemImageAction}
               removeAction={removeItemImageAction}
             />
+            {item.channel !== "story" || item.image?.kind === "cover" ? (
+              <ActionForm action={aiItemPictureAction} className="mt-3">
+                {hidden}
+                <SubmitButton pendingLabel={x.working}>{x.aiPicture}</SubmitButton>
+                <span className="ms-2 text-xs text-ink-soft">{x.aiPictureNote}</span>
+              </ActionForm>
+            ) : null}
             {libraryType && (
               <div className="mt-3">
                 <p className="label">{t.templates.use}</p>

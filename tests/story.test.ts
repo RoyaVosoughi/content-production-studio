@@ -7,6 +7,7 @@ import { attachStoryClip, useStoryVideo } from "@/lib/story-video";
 import { PAUSES_VERSION } from "@/lib/video/edit";
 import { waitForJob } from "@/lib/video/footage";
 import {
+  addAiPicture,
   answerAngle,
   approveDraft,
   approveImage,
@@ -51,6 +52,26 @@ async function approvedStory() {
   await approveDraft(deps.db, id, 1);
   return id;
 }
+
+describe("the AI picture", () => {
+  it("goes behind a cover as its photo, keeping the words, and a failure leaves the image as it was", async () => {
+    const id = await approvedStory();
+    await chooseTemplate(deps, id, "cover");
+    const before = (await requireItem(deps.db, id)).image!;
+    const generate = vi.fn(async (_prompt: string) => "made.png");
+    await addAiPicture(deps.db, id, generate);
+    const after = (await requireItem(deps.db, id)).image!;
+    expect(after).toMatchObject({ kind: "cover", heading: before.heading, photo: "made.png", size: before.size });
+    expect(generate.mock.calls[0][0]).toMatch(/vertical 9:16/);
+    await expect(addAiPicture(deps.db, id, async () => { throw new Error("limit"); })).rejects.toThrow("limit");
+    expect((await requireItem(deps.db, id)).image!.photo).toBe("made.png");
+  });
+
+  it("needs a template first", async () => {
+    const id = await approvedStory();
+    await expect(addAiPicture(deps.db, id, async () => "x.png")).rejects.toThrow(/template first/);
+  });
+});
 
 describe("the Story tab", () => {
   it("writes the words for a story, then makes one tall picture from them", async () => {

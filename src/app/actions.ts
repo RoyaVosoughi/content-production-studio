@@ -289,7 +289,21 @@ export async function chooseTemplateAction(_: ActionState, form: FormData) {
   return perform(async () => {
     const file = form.get("photo");
     const photo = file instanceof File && file.size > 0 ? await savePhoto(file) : undefined;
-    await pipeline.chooseTemplate(await studio.defaultDeps(), text(form, "itemId"), text(form, "template"), photo);
+    const deps = await studio.defaultDeps();
+    // "Make an AI picture" makes a cover, whatever template was pressed, then puts the picture behind it.
+    if (text(form, "ai") === "1" && !photo) {
+      await pipeline.chooseTemplate(deps, text(form, "itemId"), "cover");
+      await pipeline.addAiPicture(deps.db, text(form, "itemId"), generatePicture);
+      return;
+    }
+    await pipeline.chooseTemplate(deps, text(form, "itemId"), text(form, "template"), photo);
+  });
+}
+
+/** An AI picture behind an image that already exists (also the way to get a new one). */
+export async function aiItemPictureAction(_: ActionState, form: FormData) {
+  return perform(async () => {
+    await pipeline.addAiPicture(await getDb(), text(form, "itemId"), generatePicture);
   });
 }
 
@@ -434,6 +448,13 @@ export async function slidePhotoAction(_: ActionState, form: FormData) {
     const file = form.get("photo");
     if (!(file instanceof File) || file.size === 0) throw new StudioError("Choose a photo first.");
     await carousel.setSlidePhoto(await getDb(), text(form, "itemId"), Number(text(form, "slide")), await savePhoto(file));
+  });
+}
+
+/** An AI picture for one slide. */
+export async function aiSlidePictureAction(_: ActionState, form: FormData) {
+  return perform(async () => {
+    await carousel.setSlideAiPicture(await getDb(), text(form, "itemId"), Number(text(form, "slide")), generatePicture);
   });
 }
 
@@ -600,7 +621,7 @@ export async function makeReelCoverAction(_: ActionState, form: FormData) {
   return perform(async () => {
     const file = form.get("photo");
     const photo = file instanceof File && file.size > 0 ? await savePhoto(file) : undefined;
-    await reels.makeCover(await getDb(), text(form, "itemId"), text(form, "templateId") || null, photo);
+    await reels.makeCover(await getDb(), text(form, "itemId"), text(form, "templateId") || null, photo, text(form, "ai") === "1" ? generatePicture : undefined);
   });
 }
 

@@ -11,6 +11,7 @@ import {
   coverTitlesAction,
   discardItemAction,
   finishImagesAction,
+  aiSlidePictureAction,
   removeSlidePhotoAction,
   reopenStepAction,
   reviseSlidesAction,
@@ -251,6 +252,11 @@ export function CarouselItem({
                       <input type="hidden" name="slide" value={index} />
                       <input type="file" name="photo" accept="image/jpeg,image/png,image/webp" required className="max-w-full text-sm" aria-label={c.addPhoto} />
                       <SubmitButton pendingLabel={c.uploading}>{slide.photo ? c.changePhoto : c.addPhoto}</SubmitButton>
+                    </ActionForm>
+                    <ActionForm action={aiSlidePictureAction}>
+                      {hidden}
+                      <input type="hidden" name="slide" value={index} />
+                      <SubmitButton pendingLabel={x.working}>{x.aiPicture}</SubmitButton>
                     </ActionForm>
                     {slide.photo && (
                       <ActionForm action={removeSlidePhotoAction}>

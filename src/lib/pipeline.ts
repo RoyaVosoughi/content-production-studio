@@ -7,6 +7,7 @@ import { describeEdit, recordOwnerFeedback } from "./agents/team";
 import type { Db } from "./db/client";
 import { ideas, newsItems, pieces, templates, pieceVersions, scenarios, scenarioVersions, studioItems } from "./db/schema";
 import type { ArticleMeta, PieceContent } from "./db/schema";
+import { postPicturePrompt } from "./ai/picture-prompt";
 import { StudioError } from "./errors";
 import type { Language } from "./language";
 import { listNews } from "./news";
@@ -330,6 +331,21 @@ export async function chooseTemplate(deps: StudioDeps, id: string, template: str
   // A photo only shows behind the cover template.
   const image = await drawImage(deps, item, template, template === "cover" ? photo : undefined, "");
   await set(deps.db, id, { template, image, imageApproved: false });
+}
+
+/**
+ * An AI picture behind the cover, instead of a photo you upload. The words stay as they are; the picture
+ * is kept like any photo, so it can be removed or replaced in the editor. Only a cover shows a picture.
+ */
+export async function addAiPicture(db: Db, id: string, generate: (prompt: string) => Promise<string>) {
+  const item = await approvedItem(db, id);
+  if (!item.image) throw new StudioError("Choose a template first.");
+  const shape = item.image.size;
+  const text = [item.meta?.title, item.draft].filter(Boolean).join(". ");
+  const photo = await generate(postPicturePrompt(shape, item.topic, text));
+  const image = cleanImage({ ...item.image, kind: "cover", items: [], photo });
+  if (!image) throw new StudioError("The picture couldn't be used. Try again.");
+  await set(db, id, { template: "cover", image, imageApproved: false });
 }
 
 /** Step 7, feedback on the image: the writer changes its words. */

@@ -103,6 +103,28 @@ async function finishedNew() {
   return id;
 }
 
+describe("the cover's AI picture", () => {
+  it("is made when no photo of your own is chosen, and your photo wins when there is one", async () => {
+    const id = await atBranch();
+    await chooseBranch(deps, id, "new");
+    await chooseHook(deps.db, id, HOOKS[0].text);
+    await writeScript(deps, id);
+    await approveScript(deps.db, id, await version(id));
+    await writeCaption(deps, id);
+    await approveCaption(deps.db, id);
+    await saveHashtags(deps.db, id, "#bakery #orders");
+    await proposeCoverTitles(deps, id);
+    await chooseCoverTitle(deps.db, id, "Stop losing orders");
+    const generate = vi.fn(async (_prompt: string) => "made.png");
+    await makeCover(deps.db, id, null, undefined, generate);
+    expect((await dataOf(id)).cover?.photo).toBe("made.png");
+    expect(generate.mock.calls[0][0]).toContain("Stop losing orders");
+    await makeCover(deps.db, id, null, "mine.jpg", generate);
+    expect((await dataOf(id)).cover?.photo).toBe("mine.jpg");
+    expect(generate).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("the reel's steps", () => {
   it("go in order for a new video, and each waits for its own answer", async () => {
     const id = await startFromInput(deps.db, "en", "reels", "Ordering without the phone");

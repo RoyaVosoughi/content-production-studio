@@ -5,6 +5,7 @@ import { recordOwnerFeedback } from "./agents/team";
 import type { Db } from "./db/client";
 import { templates, studioItems } from "./db/schema";
 import type { CarouselData, PieceContent, Slide } from "./db/schema";
+import { slidePicturePrompt } from "./ai/picture-prompt";
 import { StudioError } from "./errors";
 import type { Language } from "./language";
 import { isGoal, type CarouselStep } from "./pipeline-steps";
@@ -206,6 +207,15 @@ export async function setSlidePhoto(db: Db, id: string, index: number, photo: st
     return photo ? { ...rest, photo } : rest;
   });
   await save(db, id, { ...data, ...clearedFrom("images"), slides: next, imagesDone: false });
+}
+
+/** Step 4: an AI picture behind one slide, made from the slide's own words. */
+export async function setSlideAiPicture(db: Db, id: string, index: number, generate: (prompt: string) => Promise<string>) {
+  const { item, slides } = await approvedSlides(db, id);
+  const slide = slides[index];
+  if (!Number.isInteger(index) || !slide) throw new StudioError("That slide doesn't exist.");
+  const photo = await generate(slidePicturePrompt(item.topic, slide.title, slide.text));
+  await setSlidePhoto(db, id, index, photo);
 }
 
 /** Step 4: the look of every slide, from an approved carousel template in the library, or the brand's own. */

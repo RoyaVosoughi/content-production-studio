@@ -10,6 +10,7 @@ import { captionWithTags, parseHashtags } from "./carousel";
 import type { Db } from "./db/client";
 import { footage, studioItems, templates } from "./db/schema";
 import type { PieceContent, ReelData, ScriptPart } from "./db/schema";
+import { coverPicturePrompt } from "./ai/picture-prompt";
 import { StudioError } from "./errors";
 import { cleanHooks, hookLimit } from "./hooks";
 import type { Language } from "./language";
@@ -391,7 +392,13 @@ export async function chooseCoverTitle(db: Db, id: string, title: string) {
  * brand's own look), with an optional photo behind. The look is copied, so changing or deleting
  * the template later changes nothing here.
  */
-export async function makeCover(db: Db, id: string, templateId: string | null, photo?: string) {
+export async function makeCover(
+  db: Db,
+  id: string,
+  templateId: string | null,
+  photo?: string,
+  generate?: (prompt: string) => Promise<string>,
+) {
   const item = await openReel(db, id);
   const data = needBranch(item);
   if (data.coverTitle === null) throw new StudioError("Choose the cover title first.");
@@ -403,7 +410,9 @@ export async function makeCover(db: Db, id: string, templateId: string | null, p
     look = template.look;
     styleName = template.name;
   }
-  const cover = cleanImage({ kind: "cover", size: TEMPLATE_SIZE.reels_cover, heading: data.coverTitle, text: "", items: [], look, photo: photo ?? data.cover?.photo });
+  // "Make a picture with AI" is used only when no photo of your own was chosen.
+  const made = !photo && generate ? await generate(coverPicturePrompt(item.topic, data.coverTitle)) : undefined;
+  const cover = cleanImage({ kind: "cover", size: TEMPLATE_SIZE.reels_cover, heading: data.coverTitle, text: "", items: [], look, photo: photo ?? made ?? data.cover?.photo });
   if (!cover) throw new StudioError("The cover couldn't be made. Try again.");
   await save(db, id, { ...data, cover, styleName, coverDone: true });
 }
