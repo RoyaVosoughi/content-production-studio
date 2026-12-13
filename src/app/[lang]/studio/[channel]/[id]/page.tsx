@@ -23,6 +23,7 @@ import {
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { CarouselItem } from "@/components/carousel-item";
 import { ReelItem } from "@/components/reel-item";
+import { WebPhotos } from "@/components/web-photos";
 import { ReelClipUpload } from "@/components/reel-clip";
 import { DraftEditor } from "@/components/draft-editor";
 import { Markdown } from "@/components/markdown";
@@ -248,6 +249,11 @@ export default async function ItemPage({ params }: { params: Promise<{ lang: str
                   <p className="mt-1 text-xs text-ink-soft">{x.aiPictureNote}</p>
                 </div>
               </ActionForm>
+              <WebPhotos
+                itemId={item.id}
+                ui={lang}
+                labels={{ search: x.webPhoto, searching: x.working, note: x.webPhotoNote, use: x.webPhotoUse, working: x.working }}
+              />
               <div className="mt-5 border-t border-mist pt-4">
                 <p className="mb-2">{x.storyVideo}</p>
                 <ReelClipUpload itemId={item.id} clip={storyClip} language={lang} t={t} />

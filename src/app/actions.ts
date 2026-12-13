@@ -18,6 +18,7 @@ import * as carousel from "@/lib/carousel";
 import * as reels from "@/lib/reels";
 import * as libraryClips from "@/lib/library-clips";
 import { generatePicture } from "@/lib/ai/image";
+import { savePhotoFromWeb, searchWebPhotos } from "@/lib/web-photos";
 import * as pipeline from "@/lib/pipeline";
 import * as library from "@/lib/template-library";
 import { CAROUSEL_STEPS, isBuiltTab, POST_STEPS, REEL_STEPS, type BuiltTab } from "@/lib/pipeline-steps";
@@ -297,6 +298,24 @@ export async function chooseTemplateAction(_: ActionState, form: FormData) {
       return;
     }
     await pipeline.chooseTemplate(deps, text(form, "itemId"), text(form, "template"), photo);
+  });
+}
+
+/** Photos from the web for this item's topic: only their addresses, nothing is downloaded yet. */
+export async function searchWebPhotosAction(itemId: string): Promise<{ urls: string[] } | { error: string }> {
+  try {
+    const item = await pipeline.requireItem(await getDb(), itemId);
+    return { urls: await searchWebPhotos(item.topic) };
+  } catch (error) {
+    return { error: messageFor(error) };
+  }
+}
+
+/** The picked web photo becomes the story's cover photo. */
+export async function webPhotoAction(_: ActionState, form: FormData) {
+  return perform(async () => {
+    const photo = await savePhotoFromWeb(text(form, "url"));
+    await pipeline.chooseTemplate(await studio.defaultDeps(), text(form, "itemId"), "cover", photo);
   });
 }
 
