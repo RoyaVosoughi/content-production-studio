@@ -31,7 +31,6 @@ import * as skills from "@/lib/agents/skills";
 import { tailorSkill } from "@/lib/skill-tailor";
 import { VIEW_COOKIE } from "@/lib/view";
 import { cookies } from "next/headers";
-import { isPlatform } from "@/lib/platforms";
 import { isAnimationStyle, type AnimationStyle } from "@/lib/video/animation";
 import * as results from "@/lib/results";
 import { clearScoutNote, noteScoutRunning, scoutIsRunning, startScoutJob } from "@/lib/scout-job";
@@ -668,29 +667,6 @@ export async function discardItemAction(_: ActionState, form: FormData) {
     to = `/${uiFrom(form)}/studio/${channel}`;
   });
   if (!state && to) redirect(to);
-  return state;
-}
-
-export async function createPiecesAction(_: ActionState, form: FormData) {
-  let elsewhere: string | null = null;
-  const state = await perform(async () => {
-    const platforms = form.getAll("platforms").map(String).filter(isPlatform);
-    const languages = form.getAll("languages").map(String).filter(isContentLanguage);
-    const deps = await studio.defaultDeps();
-    const ideaId = text(form, "ideaId");
-    await content.createPieces(deps, ideaId, platforms, languages);
-    // Content written only in the other language appears on that language's page, so go there.
-    const idea = await studio.requireIdea(deps.db, ideaId);
-    if (!languages.includes(idea.language as Language)) {
-      const sibling = await studio.getSibling(deps.db, idea);
-      if (sibling) {
-        await showLanguage(sibling.language);
-        elsewhere = `/${uiFrom(form)}/ideas/${sibling.id}/content`;
-      }
-    }
-  });
-  // redirect() works by throwing, so it must run outside perform, which turns errors into messages.
-  if (!state && elsewhere) redirect(elsewhere);
   return state;
 }
 

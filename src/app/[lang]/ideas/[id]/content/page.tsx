@@ -1,7 +1,5 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { createPiecesAction } from "@/app/actions";
-import { ActionForm, SubmitButton } from "@/components/action-form";
 import { IdeaMap } from "@/components/idea-map";
 import { ImageFrame } from "@/components/post-image-editor";
 import { ManagerNote } from "@/components/manager-note";
@@ -13,14 +11,13 @@ import { VideoEditor, type EditorVideo } from "@/components/video-editor";
 import { recentPosts } from "@/lib/duplicate";
 import { approvedLanguages, canDeleteLive, getPieces, ideaForContentPage, publishState, videoState } from "@/lib/content";
 import { localize } from "@/lib/i18n";
-import { languageName, textDirection, type Language } from "@/lib/language";
+import { textDirection, type Language } from "@/lib/language";
 import { articleUrl, displayName, headline, instagramLabel } from "@/lib/profile";
 import { slideBrand } from "@/lib/slides";
 import { readyPage } from "@/lib/view";
-import { isPlatform, isVideoPlatform, platformLabel, PLATFORMS, TEXT_PLATFORMS, VIDEO_PLATFORMS, type Platform } from "@/lib/platforms";
+import { isPlatform, isVideoPlatform, platformLabel, PLATFORMS, type Platform } from "@/lib/platforms";
 import { PUBLISHERS } from "@/lib/publishers";
 import { getScenario, getSibling } from "@/lib/studio";
-import { channelOrder } from "@/lib/channels";
 import { localTimeValue, schedulesFor, type Schedule } from "@/lib/schedule";
 import { scheduleLabel } from "@/lib/schedule-time";
 
@@ -59,15 +56,6 @@ export default async function ContentPage({ params }: { params: Promise<{ lang: 
     row ? { status: row.status, version: row.version, value: localTimeValue(row.at), label: scheduleLabel(row.at, lang), error: row.error } : null;
   const scenario = await getScenario(db, id);
   const verdicts = await latestVerdicts(db, pieces.map((piece) => piece.id));
-  const written: Record<string, Set<string>> = {
-    [language]: new Set(pieces.map((piece) => piece.platform)),
-    ...(sibling ? { [sibling.language]: new Set(otherPieces.map((piece) => piece.platform)) } : {}),
-  };
-  // A platform is offered while some approved language doesn't have it yet.
-  const available = PLATFORMS.filter((platform) => approved.some((code) => !written[code]?.has(platform)));
-  // This page's language first; the other one only once the idea has it.
-  const languages: Language[] = sibling ? [language, sibling.language] : [language];
-  const defaultLanguage = approved.includes(language) ? language : approved[0];
   const origins = { ai: t.originAi, edit: t.originEdit, "ai-change": t.originAiChange, restore: t.originRestore };
   // Posts first, then videos, each in the order of the platform list.
   const editors = await Promise.all(
@@ -109,122 +97,6 @@ export default async function ContentPage({ params }: { params: Promise<{ lang: 
       }),
   );
 
-  const canAdd = ready && available.length > 0;
-  const addForm = (
-          <ActionForm action={createPiecesAction} className="rounded-xl bg-paper p-5 md:p-6">
-            <input type="hidden" name="ideaId" value={id} />
-            <input type="hidden" name="ui" value={lang} />
-            <fieldset>
-              <legend className="font-display text-lg font-semibold">{t.choosePlatforms}</legend>
-              {scenario?.channels?.length ? (
-                <>
-                  <p className="mt-1 text-sm text-ink-soft">{t.channelAdviceHint}</p>
-                  <div className="mt-3 grid gap-2">
-                    {channelOrder(scenario.channels)
-                      .filter((platform) => available.includes(platform))
-                      .map((platform) => {
-                        const pick = scenario.channels?.find((item) => item.platform === platform);
-                        return (
-                          <label
-                            key={platform}
-                            className={`flex items-start gap-3 rounded-lg border p-3 ${pick?.recommended ? "border-cobalt" : "border-mist"}`}
-                          >
-                            <input
-                              type="checkbox"
-                              name="platforms"
-                              value={platform}
-                              defaultChecked={pick?.recommended ?? false}
-                              className="mt-1 size-4 shrink-0 accent-cobalt"
-                            />
-                            <span className="min-w-0">
-                              <span className="flex flex-wrap items-center gap-2 font-medium">
-                                {platformLabel(platform, lang)}
-                                {pick && (
-                                  <span className="label" aria-label={t.channelFit.replace("{score}", String(pick.score))}>
-                                    {"●".repeat(pick.score)}
-                                    <span className="opacity-30">{"●".repeat(5 - pick.score)}</span>
-                                  </span>
-                                )}
-                                {pick?.recommended && (
-                                  <span className="rounded-full bg-cobalt/20 px-2 py-0.5 text-xs font-semibold text-periwinkle">
-                                    {t.channelRecommended}
-                                  </span>
-                                )}
-                              </span>
-                              {pick?.angle && (
-                                <span className="mt-0.5 block text-sm text-ink-soft" lang={language} dir={textDirection(language)}>
-                                  {pick.angle}
-                                </span>
-                              )}
-                            </span>
-                          </label>
-                        );
-                      })}
-                  </div>
-                </>
-              ) : [
-                { label: t.groupPosts, hint: null, platforms: TEXT_PLATFORMS as readonly Platform[] },
-                { label: t.groupVideos, hint: t.groupVideosHint, platforms: VIDEO_PLATFORMS as readonly Platform[] },
-              ].map((group) => {
-                const offered = available.filter((platform) => group.platforms.includes(platform));
-                if (offered.length === 0) return null;
-                return (
-                  <div key={group.label} className="mt-3">
-                    <p className="label">{group.label}</p>
-                    {group.hint && <p className="mt-0.5 text-sm text-ink-soft">{group.hint}</p>}
-                    <div className="mt-2 grid gap-2 sm:grid-cols-2">
-                      {offered.map((platform) => (
-                        <label key={platform} className="flex items-center gap-2 rounded-lg border border-mist p-3 font-medium">
-                          <input
-                            type="checkbox"
-                            name="platforms"
-                            value={platform}
-                            defaultChecked={!isVideoPlatform(platform)}
-                            className="size-4 accent-cobalt"
-                          />
-                          {platformLabel(platform, lang)}
-                        </label>
-                      ))}
-                    </div>
-                  </div>
-                );
-              })}
-            </fieldset>
-            <fieldset className="mt-5">
-              <legend className="font-display text-lg font-semibold">{t.chooseLanguages}</legend>
-              <div className="mt-3 grid gap-2 sm:grid-cols-2">
-                {languages.map((code) => {
-                  const canWrite = approved.includes(code);
-                  return (
-                    <label
-                      key={code}
-                      className={`flex items-center gap-2 rounded-lg border border-mist p-3 font-medium ${canWrite ? "" : "text-ink-soft opacity-70"}`}
-                    >
-                      <input
-                        type="checkbox"
-                        name="languages"
-                        value={code}
-                        defaultChecked={code === defaultLanguage}
-                        disabled={!canWrite}
-                        className="size-4 accent-cobalt"
-                      />
-                      <span>
-                        {languageName(code, lang)}
-                        {!canWrite && <span className="label block">{t.languageNotApproved}</span>}
-                      </span>
-                    </label>
-                  );
-                })}
-              </div>
-            </fieldset>
-            <p className="mt-3 text-sm text-ink-soft">{t.requestCost}</p>
-            <div className="mt-3">
-              <SubmitButton pendingLabel={t.creatingPieces} className="btn-primary">
-                {t.createPieces}
-              </SubmitButton>
-            </div>
-          </ActionForm>
-  );
   return (
     <>
       <Link href={`/${lang}`} className="text-sm font-medium text-cobalt underline-offset-4 hover:underline">
@@ -244,7 +116,6 @@ export default async function ContentPage({ params }: { params: Promise<{ lang: 
           {t.contentNotReady}
         </p>
       )}
-      {canAdd && editors.length === 0 && addForm}
 
       {editors.length > 0 && (
         <PostTabs
@@ -256,7 +127,6 @@ export default async function ContentPage({ params }: { params: Promise<{ lang: 
                 state === "posted" ? "posted" : schedules.get(piece.id)?.status === "waiting" ? "scheduled" : "draft";
               return { key: platform, label: platformLabel(platform, lang), tone };
             }),
-            ...(canAdd ? [{ key: "add", label: t.addChannels, tone: "add" as const }] : []),
           ]}
           panels={[
             ...editors.map(({ piece, platform, other, video, recent }) => {
@@ -328,7 +198,6 @@ export default async function ContentPage({ params }: { params: Promise<{ lang: 
             </div>
           );
             }),
-            ...(canAdd ? [addForm] : []),
           ]}
         />
       )}
