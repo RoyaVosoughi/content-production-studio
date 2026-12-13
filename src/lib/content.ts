@@ -18,6 +18,7 @@ import {
   type EditPlan,
   type PieceContent,
 } from "./db/schema";
+import { onePerPost } from "./in-flight";
 import { StudioError } from "./errors";
 import { languageName, type Language } from "./language";
 import { requireProfile } from "./profile";
@@ -346,7 +347,10 @@ export async function savePieceEdit(db: Db, pieceId: string, basedOn: number, co
   }
 }
 
-export async function changePieceWithAi({ db, writer }: StudioDeps, pieceId: string, basedOn: number, request: string) {
+export const changePieceWithAi = (deps: StudioDeps, pieceId: string, basedOn: number, request: string) =>
+  onePerPost(pieceId, () => changePieceWithAiNow(deps, pieceId, basedOn, request));
+
+async function changePieceWithAiNow({ db, writer }: StudioDeps, pieceId: string, basedOn: number, request: string) {
   const piece = await requirePiece(db, pieceId);
   if (piece.currentVersion !== basedOn) throw new StudioError(STALE_PIECE);
   const old = await pieceVersion(db, pieceId, basedOn);
@@ -367,7 +371,10 @@ export async function changePieceWithAi({ db, writer }: StudioDeps, pieceId: str
 }
 
 /** Writes the post again from the scenario as it stands now. */
-export async function rewritePieceFromScenario({ db, writer }: StudioDeps, pieceId: string, basedOn: number) {
+export const rewritePieceFromScenario = (deps: StudioDeps, pieceId: string, basedOn: number) =>
+  onePerPost(pieceId, () => rewritePieceFromScenarioNow(deps, pieceId, basedOn));
+
+async function rewritePieceFromScenarioNow({ db, writer }: StudioDeps, pieceId: string, basedOn: number) {
   const piece = await requirePiece(db, pieceId);
   if (piece.currentVersion !== basedOn) throw new StudioError(STALE_PIECE);
   const idea = await requireIdea(db, piece.ideaId);

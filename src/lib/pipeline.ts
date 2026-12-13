@@ -8,6 +8,7 @@ import type { Db } from "./db/client";
 import { ideas, newsItems, pieces, templates, pieceVersions, scenarios, scenarioVersions, studioItems } from "./db/schema";
 import type { ArticleMeta, PieceContent } from "./db/schema";
 import { postPicturePrompt } from "./ai/picture-prompt";
+import { onePerPost } from "./in-flight";
 import { StudioError } from "./errors";
 import type { Language } from "./language";
 import { listNews } from "./news";
@@ -172,7 +173,9 @@ async function newDraft(db: Db, item: StudioItem, draft: string, meta: ArticleMe
 }
 
 /** Step 4: the post, written from the topic, source, goal and your view. */
-export async function writeDraft({ db, writer }: StudioDeps, id: string) {
+export const writeDraft = (deps: StudioDeps, id: string) => onePerPost(id, () => writeDraftNow(deps, id));
+
+async function writeDraftNow({ db, writer }: StudioDeps, id: string) {
   const item = await openItem(db, id);
   // A carousel's text is its slides, written by the carousel's own steps.
   if (item.channel === "carousel") return writeSlides({ db, writer } as StudioDeps, id);
@@ -232,7 +235,10 @@ export async function saveDraft(
 }
 
 /** Step 5, asking for a change in your own words. */
-export async function reviseDraft({ db, writer }: StudioDeps, id: string, basedOn: number, request: string) {
+export const reviseDraft = (deps: StudioDeps, id: string, basedOn: number, request: string) =>
+  onePerPost(id, () => reviseDraftNow(deps, id, basedOn, request));
+
+async function reviseDraftNow({ db, writer }: StudioDeps, id: string, basedOn: number, request: string) {
   const item = await draftItem(db, id, basedOn);
   const name = PLATFORM_NAMES[platformFor(item)];
   await recordOwnerFeedback(db, { ...feedbackFor(item), kind: "ai-change", detail: `{OWNER} asked for a change to the ${name} post: ${request}` });
