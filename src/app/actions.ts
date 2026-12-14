@@ -883,6 +883,15 @@ export async function approvePlatformDraftAction(_: ActionState, form: FormData)
   });
 }
 
+/** Publish step 4: the approved draft goes live now. */
+export async function publishDraftNowAction(_: ActionState, form: FormData) {
+  return perform(async () => {
+    const { publishDraftNow } = await import("@/lib/publish-draft");
+    await publishDraftNow(await content.defaultPublishDeps(), text(form, "pieceId"), versionFrom(form));
+    return STRINGS[uiFrom(form)].publishQueue.publishedNow;
+  });
+}
+
 /** Publish step 3: you reject the draft. It is deleted and the post goes back to its card in its tab. */
 export async function rejectDraftAction(_: ActionState, form: FormData) {
   let to: string | null = null;

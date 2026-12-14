@@ -637,6 +637,45 @@ describe("platform connectors", () => {
     });
   });
 
+  describe("releasing a saved draft", () => {
+    it("LinkedIn changes the draft to published and sends nothing else", async () => {
+      fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
+      await expect(linkedinPublisher.releaseDraft!("urn:li:share:9")).resolves.toEqual({
+        externalId: "urn:li:share:9",
+        url: "https://www.linkedin.com/feed/update/urn:li:share:9/",
+      });
+      const [url, options] = fetchMock.mock.calls[0];
+      expect(url).toBe("https://api.linkedin.com/rest/posts/urn%3Ali%3Ashare%3A9");
+      expect(options.method).toBe("POST");
+      expect(options.headers["X-RestLi-Method"]).toBe("PARTIAL_UPDATE");
+      expect(JSON.parse(options.body)).toEqual({ patch: { $set: { lifecycleState: "PUBLISHED" } } });
+    });
+
+    it("LinkedIn: a missing draft or a refusal is safe to retry, a server error or lost connection is not known", async () => {
+      fetchMock.mockResolvedValueOnce(json(404, {}));
+      await expect(linkedinPublisher.releaseDraft!("urn:li:share:9")).rejects.toThrow(PublishRejected);
+      fetchMock.mockResolvedValueOnce(json(422, { message: "bad" }));
+      await expect(linkedinPublisher.releaseDraft!("urn:li:share:9")).rejects.toThrow(PublishRejected);
+      fetchMock.mockResolvedValueOnce(json(503, {}));
+      await expect(linkedinPublisher.releaseDraft!("urn:li:share:9")).rejects.not.toThrow(PublishRejected);
+      fetchMock.mockRejectedValueOnce(new Error("timeout"));
+      await expect(linkedinPublisher.releaseDraft!("urn:li:share:9")).rejects.not.toBeInstanceOf(PublishRejected);
+    });
+
+    it("Instagram publishes the saved container and returns its link", async () => {
+      fetchMock.mockResolvedValueOnce(json(200, { id: "media1" })).mockResolvedValueOnce(json(200, { permalink: "https://instagram.com/p/x/" }));
+      await expect(instagramPublisher.releaseDraft!("acct:cont")).resolves.toEqual({ externalId: "media1", url: "https://instagram.com/p/x/" });
+      const [url, options] = fetchMock.mock.calls[0];
+      expect(url).toBe("https://graph.instagram.com/v26.0/acct/media_publish");
+      expect(String(options.body)).toContain("creation_id=cont");
+    });
+
+    it("Instagram: an expired container is refused before anything goes live", async () => {
+      fetchMock.mockResolvedValueOnce(json(400, { error: { message: "Media ID is not available", code: 9007 } }));
+      await expect(instagramPublisher.releaseDraft!("acct:cont")).rejects.toThrow(/make it again/);
+    });
+  });
+
   describe("Website", () => {
     it("publishes a row in the shape the website reads", async () => {
       fetchMock.mockResolvedValueOnce(json(200, [])).mockResolvedValueOnce(json(201, [{ id: "row1" }]));

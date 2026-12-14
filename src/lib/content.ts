@@ -567,9 +567,10 @@ export async function approveAndPublish(
   { db, publishers, slideImages, postImage }: PublishDeps,
   pieceId: string,
   version: number,
-  { checkedNotPosted = false }: { checkedNotPosted?: boolean } = {},
+  { checkedNotPosted = false, draftId }: { checkedNotPosted?: boolean; draftId?: string } = {},
 ) {
   const { piece, content, publisher } = await checkPostable({ db, publishers }, pieceId, version);
+  if (draftId && !publisher.releaseDraft) throw new StudioError("This platform has no drafts to release.");
 
   const claimed = await db
     .insert(publications)
@@ -596,7 +597,10 @@ export async function approveAndPublish(
       .set({ ...fields, updatedAt: new Date() })
       .where(eq(publications.pieceId, pieceId));
   try {
-    const { externalId, url } = await publisher.publish(await publishInput({ db, slideImages, postImage }, piece, idea, content, version));
+    // An approved draft on the platform is released as it is; otherwise the post is sent now.
+    const { externalId, url } = draftId
+      ? await publisher.releaseDraft!(draftId)
+      : await publisher.publish(await publishInput({ db, slideImages, postImage }, piece, idea, content, version));
     await finish({ status: "posted", externalId, url, postedAt: new Date(), error: null });
     // Posted by hand before its time, so there's nothing left to schedule.
     await db.delete(scheduledPosts).where(eq(scheduledPosts.pieceId, pieceId));

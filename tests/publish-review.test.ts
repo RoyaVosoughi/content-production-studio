@@ -5,12 +5,13 @@ import type { Db } from "@/lib/db/client";
 import { ideas, pieces, pieceVersions, platformDrafts, publications, studioItems } from "@/lib/db/schema";
 import type { Platform } from "@/lib/platforms";
 import type { PublishDeps } from "@/lib/content";
-import { approveDraft, currentDraft, makeDraft, rejectDraft } from "@/lib/publish-draft";
+import { approveDraft, currentDraft, makeDraft, publishDraftNow, rejectDraft } from "@/lib/publish-draft";
 import { chooseMode, publishQueue } from "@/lib/publish-queue";
 import type { Publisher } from "@/lib/publishers/types";
 
 let db: Db;
 let publish: ReturnType<typeof vi.fn<(...args: unknown[]) => Promise<unknown>>>;
+let releaseDraft: ReturnType<typeof vi.fn<(...args: unknown[]) => Promise<unknown>>>;
 let discardDraft: ReturnType<typeof vi.fn<(...args: unknown[]) => Promise<void>>>;
 let deps: PublishDeps;
 
@@ -35,11 +36,13 @@ beforeEach(async () => {
   db = await studioDb();
   publish = vi.fn(async () => ({ externalId: "1", url: null }));
   discardDraft = vi.fn(async () => {});
+  releaseDraft = vi.fn(async () => ({ externalId: "urn:li:share:9", url: "https://example.com/p" }));
   const plain = { missingSettings: () => [], publish: (...a: unknown[]) => publish(...a) } as Publisher;
   const withDrafts = {
     ...plain,
     createDraft: async () => ({ draftId: "urn:li:share:9", previewUrl: null, expiresAt: null }),
     discardDraft: (...a: unknown[]) => discardDraft(...a),
+    releaseDraft: (...a: unknown[]) => releaseDraft(...a),
   } as Publisher;
   deps = {
     db,
@@ -117,5 +120,73 @@ describe("publish step 3: reject", () => {
     await db.insert(publications).values({ pieceId, version: 1, status: "posted" });
     await expect(rejectDraft(deps, pieceId, 1)).rejects.toThrow("already");
     expect(await db.select().from(pieces).where(eq(pieces.id, pieceId))).toHaveLength(1);
+  });
+});
+
+describe("publish step 4: publish now", () => {
+  it("releases the approved draft instead of sending the post again", async () => {
+    const { pieceId } = await drafted();
+    await approveDraft(db, pieceId, 1);
+    await publishDraftNow(deps, pieceId, 1);
+    expect(releaseDraft).toHaveBeenCalledWith("urn:li:share:9");
+    expect(publish).not.toHaveBeenCalled();
+    const [publication] = await db.select().from(publications).where(eq(publications.pieceId, pieceId));
+    expect(publication).toMatchObject({ status: "posted", externalId: "urn:li:share:9", url: "https://example.com/p" });
+    expect(await currentDraft(db, pieceId)).toBeNull();
+  });
+
+  it("sends a studio draft as saved, once", async () => {
+    const { pieceId } = await drafted("telegram");
+    await approveDraft(db, pieceId, 1);
+    await publishDraftNow(deps, pieceId, 1);
+    expect(publish).toHaveBeenCalledOnce();
+    expect(releaseDraft).not.toHaveBeenCalled();
+    await expect(publishDraftNow(deps, pieceId, 1)).rejects.toThrow();
+    expect(publish).toHaveBeenCalledOnce();
+  });
+
+  it("needs the approval first", async () => {
+    const { pieceId } = await drafted();
+    await expect(publishDraftNow(deps, pieceId, 1)).rejects.toThrow("Approve the draft first");
+    expect(releaseDraft).not.toHaveBeenCalled();
+  });
+
+  it("does not release a post chosen for a later time", async () => {
+    const { pieceId } = await drafted();
+    await chooseMode(db, pieceId, 1, { mode: "schedule", at: new Date(Date.now() + 3 * 3600_000) });
+    await makeDraft(deps, pieceId, 1);
+    await approveDraft(db, pieceId, 1);
+    await expect(publishDraftNow(deps, pieceId, 1)).rejects.toThrow("later time");
+  });
+
+  it("records a refusal as failed, and the draft stays so it can be tried again", async () => {
+    const { pieceId } = await drafted();
+    await approveDraft(db, pieceId, 1);
+    const { PublishRejected } = await import("@/lib/publishers/types");
+    releaseDraft.mockRejectedValueOnce(new PublishRejected("LinkedIn no longer has this draft."));
+    await publishDraftNow(deps, pieceId, 1);
+    const [publication] = await db.select().from(publications).where(eq(publications.pieceId, pieceId));
+    expect(publication).toMatchObject({ status: "failed", error: "LinkedIn no longer has this draft." });
+    expect(await currentDraft(db, pieceId)).not.toBeNull();
+    await publishDraftNow(deps, pieceId, 1);
+    expect((await db.select().from(publications).where(eq(publications.pieceId, pieceId)))[0].status).toBe("posted");
+  });
+
+  it("calls a lost connection unknown and never releases twice", async () => {
+    const { pieceId } = await drafted();
+    await approveDraft(db, pieceId, 1);
+    releaseDraft.mockRejectedValueOnce(new Error("socket hang up"));
+    await publishDraftNow(deps, pieceId, 1);
+    const [publication] = await db.select().from(publications).where(eq(publications.pieceId, pieceId));
+    expect(publication.status).toBe("unknown");
+    await expect(publishDraftNow(deps, pieceId, 1)).rejects.toThrow("may already have gone out");
+    expect(releaseDraft).toHaveBeenCalledOnce();
+  });
+
+  it("refuses a draft that expired", async () => {
+    const { pieceId } = await drafted();
+    await approveDraft(db, pieceId, 1);
+    await db.update(platformDrafts).set({ expiresAt: new Date(Date.now() - 1000) }).where(eq(platformDrafts.pieceId, pieceId));
+    await expect(publishDraftNow(deps, pieceId, 1)).rejects.toThrow("expired");
   });
 });

@@ -42,6 +42,11 @@ export interface Publisher {
   draftLifetimeHours?: number;
   /** Deletes a draft made earlier, so remaking it leaves nothing behind. A draft already gone counts as deleted. */
   discardDraft?(draftId: string): Promise<void>;
+  /**
+   * Makes a draft made earlier public, by the id createDraft returned. This is the call that can make the
+   * post live, so a rejection means it certainly didn't, and any other error means the outcome is unknown.
+   */
+  releaseDraft?(draftId: string): Promise<Published>;
   /** Whether the studio can delete a live post here itself, with the settings as they are now. */
   canUnpublish?(): boolean;
   /**

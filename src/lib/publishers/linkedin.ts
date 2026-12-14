@@ -134,6 +134,21 @@ export const linkedinPublisher: Publisher = {
     return { draftId: externalId, previewUrl: null, expiresAt: null };
   },
 
+  /** Moves the draft to PUBLISHED. LinkedIn answers 204 with nothing in the body. */
+  async releaseDraft(draftId) {
+    const response = await fetch(`https://api.linkedin.com/rest/posts/${encodeURIComponent(draftId)}`, {
+      method: "POST",
+      headers: { ...restHeaders(), "Content-Type": "application/json", "X-RestLi-Method": "PARTIAL_UPDATE" },
+      body: JSON.stringify({ patch: { $set: { lifecycleState: "PUBLISHED" } } }),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+    if (response.status === 401) throw new PublishRejected(TOKEN_EXPIRED);
+    if (response.status === 404) throw new PublishRejected("LinkedIn no longer has this draft, so nothing was posted. Make the draft again.");
+    if (response.status >= 500) throw new Error(`LinkedIn server error ${response.status}`);
+    if (!response.ok) throw new PublishRejected(`LinkedIn refused to publish the draft (error ${response.status}): ${(await response.text()).slice(0, 300)}`);
+    return { externalId: draftId, url: `https://www.linkedin.com/feed/update/${draftId}/` };
+  },
+
   async discardDraft(draftId) {
     return this.unpublish!(draftId);
   },

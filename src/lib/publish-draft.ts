@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { checkPostable, publishInput, type PublishDeps } from "./content";
+import { approveAndPublish, checkPostable, publishInput, type PublishDeps } from "./content";
 import { ideas, pieces, platformDrafts, publications, publishChoices, scheduledPosts, studioItems } from "./db/schema";
 import { onePerPost } from "./in-flight";
 import { StudioError } from "./errors";
@@ -61,6 +61,31 @@ async function makeDraftNow(deps: Draftable, pieceId: string, version: number, n
     if (!(error instanceof PublishRejected || error instanceof StudioError)) console.error("Making a draft failed:", error);
     await save({ kind: "platform", status: "failed", error: reason });
   }
+}
+
+/**
+ * Publish step 4, now: the approved draft goes live. A draft held on the platform is released there, so the
+ * post is exactly what you checked. A draft held in the studio is sent as saved. It goes through the same
+ * safeguards as any post: the attempt is recorded first, and after a lost connection nothing is sent again
+ * until you have checked the platform.
+ */
+export async function publishDraftNow(deps: PublishDeps, pieceId: string, version: number, { checkedNotPosted = false }: { checkedNotPosted?: boolean } = {}, now = new Date()) {
+  const { db } = deps;
+  const [choice] = await db.select().from(publishChoices).where(eq(publishChoices.pieceId, pieceId));
+  const [row] = await db.select({ draft: platformDrafts, version: pieces.currentVersion }).from(platformDrafts).innerJoin(pieces, eq(pieces.id, platformDrafts.pieceId)).where(eq(platformDrafts.pieceId, pieceId));
+  if (!row || row.version !== version || row.draft.version !== version) throw new StudioError("The draft is out of date. Make it again and approve it.");
+  if (row.draft.status !== "ready") throw new StudioError("The draft failed. Make it again and approve it.");
+  if (!row.draft.approvedAt) throw new StudioError("Approve the draft first.");
+  if (row.draft.expiresAt && row.draft.expiresAt.getTime() <= now.getTime()) throw new StudioError("The draft expired. Make it again and approve it.");
+  if (!choice || choice.version !== version) throw new StudioError("Choose how this post goes out first.");
+  if (choice.mode !== "now") throw new StudioError("This post is chosen for a later time. Change the choice to post it now.");
+  await approveAndPublish(deps, pieceId, version, {
+    checkedNotPosted,
+    draftId: row.draft.kind === "platform" && row.draft.externalId ? row.draft.externalId : undefined,
+  });
+  const [publication] = await db.select().from(publications).where(eq(publications.pieceId, pieceId));
+  // The draft has served its purpose once the post is live.
+  if (publication?.status === "posted") await db.delete(platformDrafts).where(eq(platformDrafts.pieceId, pieceId));
 }
 
 export type DraftInfo = { kind: "platform" | "studio"; status: "ready" | "failed"; error: string | null; expiresAt: Date | null; previewUrl: string | null; approvedAt: Date | null };

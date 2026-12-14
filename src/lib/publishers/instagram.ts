@@ -115,6 +115,19 @@ const draftOf = ({ accountId, containerId }: { accountId: string; containerId: s
   expiresAt: new Date(Date.now() + CONTAINER_LIFETIME_MS),
 });
 
+/** The draft id holds the account and the container, as draftOf made it. */
+async function releaseDraftId(draftId: string): Promise<Published> {
+  const [accountId, containerId] = draftId.split(":");
+  if (!accountId || !containerId) throw new PublishRejected("The saved Instagram draft is unreadable, so nothing was posted. Make the draft again.");
+  try {
+    return await releaseContainer({ accountId, containerId });
+  } catch (error) {
+    // An expired container is refused before anything goes live.
+    if (error instanceof PublishRejected) throw new PublishRejected(`${error.message} If the draft expired, make it again.`);
+    throw error;
+  }
+}
+
 export const instagramPublisher: Publisher = {
   missingSettings() {
     return [...(process.env.INSTAGRAM_ACCESS_TOKEN ? [] : ["INSTAGRAM_ACCESS_TOKEN"]), ...missingSupabase()];
@@ -126,6 +139,7 @@ export const instagramPublisher: Publisher = {
   async createDraft(input) {
     return draftOf(await carouselContainer(input));
   },
+  releaseDraft: releaseDraftId,
 };
 
 /** Instagram Stories: the one tall picture, with no caption. The same safe order as a carousel: only the last call can make it live. */
@@ -138,6 +152,7 @@ export const instagramStoryPublisher: Publisher = {
   async createDraft(input) {
     return draftOf(await storyContainer(input));
   },
+  releaseDraft: releaseDraftId,
 };
 
 /** What Instagram reports for one post, in the studio's own metric names. */

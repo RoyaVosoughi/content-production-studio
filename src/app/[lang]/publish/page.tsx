@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
-import { approvePlatformDraftAction, makeDraftAction, rejectDraftAction } from "@/app/actions";
+import { approvePlatformDraftAction, makeDraftAction, publishDraftNowAction, rejectDraftAction } from "@/app/actions";
 import { imageOf } from "@/lib/content";
 import { PublishMode } from "@/components/publish-mode";
 import { textDirection } from "@/lib/language";
@@ -170,6 +170,18 @@ export default async function PublishPage({ params }: { params: Promise<{ lang: 
                                 </SubmitButton>
                               </ActionForm>
                             )}
+                            {entry.draft.approvedAt && entry.choice?.mode === "now" && (
+                              <ActionForm action={publishDraftNowAction} className="mt-3">
+                                <input type="hidden" name="pieceId" value={entry.pieceId} />
+                                <input type="hidden" name="version" value={entry.version} />
+                                <input type="hidden" name="ui" value={lang} />
+                                <SubmitButton pendingLabel={p.publishingNow} className="btn-primary">
+                                  {p.publishNow}
+                                </SubmitButton>
+                                <span className="ms-2 text-xs text-ink-soft">{p.publishNowHint}</span>
+                              </ActionForm>
+                            )}
+                            {entry.draft.approvedAt && entry.choice?.mode === "schedule" && <p className="mt-3 text-xs text-ink-soft">{p.laterNext}</p>}
                             <ActionForm action={rejectDraftAction} className="mt-2">
                               <input type="hidden" name="pieceId" value={entry.pieceId} />
                               <input type="hidden" name="version" value={entry.version} />
