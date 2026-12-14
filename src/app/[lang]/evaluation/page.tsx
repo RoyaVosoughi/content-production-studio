@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
-import { approveEvaluationAction, evaluatePeriodAction, reopenEvaluationAction, saveEvaluationEditAction } from "@/app/actions";
+import { approveEvaluationAction, evaluatePeriodAction, reopenEvaluationAction, saveEvaluationEditAction, saveEvaluationRunAction } from "@/app/actions";
 import { currentEvaluation } from "@/lib/evaluation";
+import { EVERY, getEvaluationRun, waitingPlans } from "@/lib/evaluation-run";
 import { StandingBadge } from "@/components/results-parts";
 import { formatNumber } from "@/components/team-parts";
 import { collectStats, customPeriod, dayKey, periodFor, ACCOUNT_NAMES, type Period } from "@/lib/evaluation-stats";
@@ -31,6 +32,8 @@ export default async function EvaluationPage({ params, searchParams }: { params:
   const period: Period = custom ?? periodFor(tab === "month" ? "month" : "week");
   const stats = await collectStats(db, period);
   const plan = await currentEvaluation(db, lang, period);
+  const [run, waiting] = await Promise.all([getEvaluationRun(db), waitingPlans(db, lang)]);
+  const everyLabel = { off: e.runOff, daily: e.runDaily, weekly: e.runWeekly, biweekly: e.runBiweekly, monthly: e.runMonthly, date: e.runDate } as const;
 
   // Farsi uses the Gregorian calendar here, as the calendar does.
   const locale = lang === "fa" ? `${uiLocale(lang)}-u-ca-gregory` : uiLocale(lang);
@@ -51,6 +54,50 @@ export default async function EvaluationPage({ params, searchParams }: { params:
     <>
       <h1 className="font-display text-4xl font-semibold leading-tight md:text-5xl">{e.title}</h1>
       <p className="mt-3 max-w-2xl text-ink-soft">{e.intro}</p>
+
+      <section className="mt-8 rounded-xl border border-mist p-5" data-run>
+        <h2 className="font-semibold">{e.runTitle}</h2>
+        <p className="mt-1 text-sm text-ink-soft">{e.runIntro}</p>
+        <ActionForm action={saveEvaluationRunAction} className="mt-3 flex flex-wrap items-end gap-3">
+          <input type="hidden" name="language" value={lang} />
+          <label className="text-sm">
+            {e.runEvery}
+            <select name="every" defaultValue={run.every} className="field mt-1 block">
+              {EVERY.map((id) => (
+                <option key={id} value={id}>
+                  {everyLabel[id]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="text-sm">
+            {e.runDay}
+            <input type="date" name="date" defaultValue={run.date ?? ""} min={today} className="field mt-1 block" />
+          </label>
+          <SubmitButton pendingLabel={e.runSaving}>{e.runSave}</SubmitButton>
+        </ActionForm>
+        <p className="mt-3 text-sm text-ink-soft" data-run-last>
+          {e.runLast}: {run.lastTriedDay ? `${run.lastTriedDay}${run.lastOutcome === "made" ? ` – ${e.runMade}` : run.lastMessage ? ` – ${run.lastMessage}` : ""}` : e.runNever}
+        </p>
+      </section>
+
+      {waiting.length > 0 && (
+        <section className="mt-6 rounded-xl border border-mist p-5" data-waiting>
+          <h2 className="font-semibold">{e.waitingTitle}</h2>
+          <ul className="mt-3 space-y-2 text-sm">
+            {waiting.map((row) => (
+              <li key={row.id} className="flex items-center justify-between gap-3">
+                <span dir="ltr">
+                  {dayKey(row.periodFrom)} – {dayKey(new Date(row.periodTo.getTime() - 1))}
+                </span>
+                <Link className="btn btn-quiet" href={`/${lang}/evaluation?period=custom&from=${dayKey(row.periodFrom)}&to=${dayKey(new Date(row.periodTo.getTime() - 1))}`}>
+                  {e.waitingOpen}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <nav aria-label={e.title} className="mt-8 flex flex-wrap items-center gap-2 border-b border-mist pb-3" data-period-tabs>
         {tabs.map((entry) => (

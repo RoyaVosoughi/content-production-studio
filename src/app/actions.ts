@@ -15,6 +15,7 @@ import { saveSlideAudio } from "@/lib/video/slideshow";
 import { useStoryVideo } from "@/lib/story-video";
 import * as news from "@/lib/news";
 import * as evaluation from "@/lib/evaluation";
+import * as evaluationRun from "@/lib/evaluation-run";
 import { customPeriod, periodFor, type Period } from "@/lib/evaluation-stats";
 import * as carousel from "@/lib/carousel";
 import * as reels from "@/lib/reels";
@@ -234,6 +235,12 @@ export async function saveEvaluationEditAction(_: ActionState, form: FormData) {
 export async function approveEvaluationAction(_: ActionState, form: FormData) {
   return perform(async () => {
     await evaluation.approveEvaluation(await getDb(), text(form, "id"), Number(text(form, "version")) || 0);
+  });
+}
+
+export async function saveEvaluationRunAction(_: ActionState, form: FormData) {
+  return perform(async () => {
+    await evaluationRun.saveEvaluationRun(await getDb(), { every: text(form, "every"), date: text(form, "date"), language: text(form, "language") === "fa" ? "fa" : "en" });
   });
 }
 

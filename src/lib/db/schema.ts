@@ -716,7 +716,23 @@ export const teamSettings = pgTable("team_settings", {
   weekPlan: jsonb("week_plan").$type<WeekPlan>(),
   /** The model each team member asks first, picked on the Connections page. Missing means automatic. */
   aiModels: jsonb("ai_models").$type<Record<string, string>>(),
+  /** When the studio evaluates by itself, and how the last try went. Null means off. */
+  evaluationRun: jsonb("evaluation_run").$type<EvaluationRun>(),
 });
+
+/** The Evaluation run time: how often, the language to write in, and what the last try did. */
+export type EvaluationRun = {
+  every: "off" | "daily" | "weekly" | "biweekly" | "monthly" | "date";
+  /** For "date": the one day to run on, as YYYY-MM-DD. */
+  date: string | null;
+  language: "en" | "fa";
+  /** The last day a plan was made (or already existed). Decides when the next one is due. */
+  lastRunDay: string | null;
+  /** The last day it tried, so a failure is tried again tomorrow and not every 30 seconds. */
+  lastTriedDay: string | null;
+  lastOutcome: "made" | "existing" | "empty" | "failed" | null;
+  lastMessage: string;
+};
 
 /** Which channels go out on each weekday (0 is Sunday), at what time, and how far apart one idea's posts are. */
 export type WeekPlan = { days: string[][]; time: string; gapDays: number };
@@ -1021,6 +1037,7 @@ CREATE TABLE IF NOT EXISTS team_settings (
 );
 ALTER TABLE team_settings ADD COLUMN IF NOT EXISTS week_plan jsonb;
 ALTER TABLE team_settings ADD COLUMN IF NOT EXISTS ai_models jsonb;
+ALTER TABLE team_settings ADD COLUMN IF NOT EXISTS evaluation_run jsonb;
 CREATE TABLE IF NOT EXISTS news_items (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   language text NOT NULL,

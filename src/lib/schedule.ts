@@ -170,6 +170,7 @@ const clock = globalThis as unknown as {
   __studioSchedulerBusy?: boolean;
   __studioInstagramSyncAt?: number;
   __studioFollowersDay?: string;
+  __studioEvaluationBusy?: boolean;
 };
 
 /** Reads Instagram's numbers for live posts about once a day, when an Instagram token is set. */
@@ -212,6 +213,20 @@ async function snapshotFollowersDaily(now = new Date()) {
   }
 }
 
+/** Makes the Evaluation plan when its run time has come, and leaves it waiting for approval. It runs beside the posting check, not inside it, because the AI takes minutes. */
+async function runEvaluationDue() {
+  if (clock.__studioEvaluationBusy) return;
+  clock.__studioEvaluationBusy = true;
+  try {
+    const [{ runEvaluationIfDue }, { defaultDeps }] = await Promise.all([import("./evaluation-run"), import("./studio")]);
+    await runEvaluationIfDue(await defaultDeps());
+  } catch (error) {
+    console.error("The studio couldn't run the scheduled evaluation:", error);
+  } finally {
+    clock.__studioEvaluationBusy = false;
+  }
+}
+
 /** Checks every 30 seconds for posts whose time has come. Started once when the studio starts. */
 export function startScheduler(intervalMs = 30_000) {
   if (clock.__studioScheduler) return;
@@ -223,6 +238,7 @@ export function startScheduler(intervalMs = 30_000) {
       await runDueSchedules(await defaultPublishDeps());
       await syncInstagramDaily();
       await snapshotFollowersDaily();
+      void runEvaluationDue();
     } catch (error) {
       console.error("The scheduler couldn't check for posts:", error);
     } finally {
