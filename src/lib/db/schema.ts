@@ -524,6 +524,22 @@ export const scheduledPosts = pgTable("scheduled_posts", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+/**
+ * How a post in the Publish queue is meant to go out: right away or at a time, and for a Reel,
+ * to followers or as a Trial (shown to people who don't follow yet). It names the version it was
+ * chosen for, so an edit afterwards asks for the choice again.
+ */
+export const publishChoices = pgTable("publish_choices", {
+  pieceId: uuid("piece_id")
+    .primaryKey()
+    .references(() => pieces.id, { onDelete: "cascade" }),
+  version: integer("version").notNull(),
+  mode: text("mode").$type<"now" | "schedule">().notNull(),
+  at: timestamp("at", { withTimezone: true }),
+  audience: text("audience").$type<"followers" | "trial">().notNull().default("followers"),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 export type ResultNumbers = Partial<Record<"views" | "likes" | "comments" | "shares" | "saves" | "follows", number>>;
 
 /** The numbers you read off a live post, the last time you checked it. */
@@ -812,6 +828,14 @@ CREATE TABLE IF NOT EXISTS scheduled_posts (
   status text NOT NULL,
   error text,
   created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS publish_choices (
+  piece_id uuid PRIMARY KEY REFERENCES pieces(id) ON DELETE CASCADE,
+  version integer NOT NULL,
+  mode text NOT NULL,
+  at timestamptz,
+  audience text NOT NULL DEFAULT 'followers',
+  updated_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE TABLE IF NOT EXISTS post_results (
   piece_id uuid PRIMARY KEY REFERENCES pieces(id) ON DELETE CASCADE,

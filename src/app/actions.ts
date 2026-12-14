@@ -853,6 +853,20 @@ export async function schedulePostAction(_: ActionState, form: FormData) {
   });
 }
 
+/** Publish step 1: how a queued post goes out, now or at a time, and for a Reel, to followers or as a Trial. */
+export async function chooseModeAction(_: ActionState, form: FormData) {
+  return perform(async () => {
+    const { chooseMode } = await import("@/lib/publish-queue");
+    const { parseLocalTime } = await import("@/lib/schedule");
+    const mode = text(form, "mode");
+    await chooseMode(await getDb(), text(form, "pieceId"), versionFrom(form), {
+      mode,
+      at: mode === "schedule" ? parseLocalTime(text(form, "at")) : null,
+      audience: text(form, "audience"),
+    });
+  });
+}
+
 /** Your weekly posting pattern: the channels for each weekday, the time, and the days between one idea's posts. */
 export async function saveWeekPlanAction(_: ActionState, form: FormData) {
   return perform(async () => {
