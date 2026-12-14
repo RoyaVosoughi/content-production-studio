@@ -126,3 +126,10 @@ export async function checkTelegram(): Promise<TelegramStatus> {
     return { ...status, problem: "Couldn't reach Telegram. Check your connection." };
   }
 }
+
+/** How many people are in the channel right now. */
+export async function fetchTelegramFollowers(): Promise<number> {
+  const reply = await call("getChatMemberCount", { chat_id: process.env.TELEGRAM_CHANNEL_ID });
+  if (!reply.ok || typeof reply.result !== "number") throw new Error(rejectionFor(reply));
+  return reply.result;
+}

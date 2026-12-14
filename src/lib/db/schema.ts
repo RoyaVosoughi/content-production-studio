@@ -573,6 +573,19 @@ export const postResults = pgTable("post_results", {
   checkedAt: timestamp("checked_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+/** One reading of a network's follower count per day, so growth can be told for any stretch of days. */
+export const followerCounts = pgTable(
+  "follower_counts",
+  {
+    platform: text("platform").notNull(),
+    /** The local calendar day, as YYYY-MM-DD. */
+    day: text("day").notNull(),
+    count: integer("count").notNull(),
+    readAt: timestamp("read_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [primaryKey({ columns: [table.platform, table.day] })],
+);
+
 /** One manager check of a draft. subject is the idea pair, the idea (for a scenario) or the post it was about. */
 export const agentRuns = pgTable("agent_runs", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -875,6 +888,13 @@ CREATE TABLE IF NOT EXISTS post_results (
   numbers jsonb NOT NULL,
   note text NOT NULL DEFAULT '',
   checked_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS follower_counts (
+  platform text NOT NULL,
+  day text NOT NULL,
+  count integer NOT NULL,
+  read_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (platform, day)
 );
 CREATE TABLE IF NOT EXISTS video_renders (
   key text PRIMARY KEY,

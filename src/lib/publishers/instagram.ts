@@ -203,3 +203,10 @@ export async function checkInstagram(): Promise<{ username: string | null; probl
     return { username: null, problem: error instanceof PublishRejected ? error.message : "Couldn't reach Instagram. Check your connection." };
   }
 }
+
+/** How many people follow the account right now. */
+export async function fetchInstagramFollowers(): Promise<number> {
+  const me = await graph<{ followers_count?: number }>("GET", "/me", { fields: "followers_count" });
+  if (typeof me.followers_count !== "number" || me.followers_count < 0) throw new Error("Instagram gave no follower count.");
+  return Math.round(me.followers_count);
+}

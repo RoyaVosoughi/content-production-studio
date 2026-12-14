@@ -169,6 +169,7 @@ const clock = globalThis as unknown as {
   __studioScheduler?: ReturnType<typeof setInterval>;
   __studioSchedulerBusy?: boolean;
   __studioInstagramSyncAt?: number;
+  __studioFollowersDay?: string;
 };
 
 /** Reads Instagram's numbers for live posts about once a day, when an Instagram token is set. */
@@ -188,6 +189,29 @@ async function syncInstagramDaily(now = Date.now()) {
   }
 }
 
+/** Reads each network's follower count once a day, for the Evaluation stage. Only networks that are set up are read. */
+async function snapshotFollowersDaily(now = new Date()) {
+  const { dayKey } = await import("./evaluation-stats");
+  if (clock.__studioFollowersDay === dayKey(now)) return;
+  clock.__studioFollowersDay = dayKey(now);
+  try {
+    const [{ getDb }, { snapshotFollowers }, { fetchInstagramFollowers }, { fetchTelegramFollowers }] = await Promise.all([
+      import("./db/client"),
+      import("./evaluation-stats"),
+      import("./publishers/instagram"),
+      import("./publishers/telegram"),
+    ]);
+    const report = await snapshotFollowers(await getDb(), {
+      ...(process.env.INSTAGRAM_ACCESS_TOKEN && { instagram: fetchInstagramFollowers }),
+      ...(process.env.TELEGRAM_BOT_TOKEN && process.env.TELEGRAM_CHANNEL_ID && { telegram: fetchTelegramFollowers }),
+    });
+    // A failed network is tried again on the next start, not every 30 seconds.
+    if (report.failed) console.error("The studio couldn't read every follower count:", report.firstError);
+  } catch (error) {
+    console.error("The studio couldn't read follower counts:", error);
+  }
+}
+
 /** Checks every 30 seconds for posts whose time has come. Started once when the studio starts. */
 export function startScheduler(intervalMs = 30_000) {
   if (clock.__studioScheduler) return;
@@ -198,6 +222,7 @@ export function startScheduler(intervalMs = 30_000) {
       const { defaultPublishDeps } = await import("./content");
       await runDueSchedules(await defaultPublishDeps());
       await syncInstagramDaily();
+      await snapshotFollowersDaily();
     } catch (error) {
       console.error("The scheduler couldn't check for posts:", error);
     } finally {
