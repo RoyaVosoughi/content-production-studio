@@ -1,4 +1,4 @@
-import { PublishRejected, REQUEST_TIMEOUT_MS, type PostedImage, type Publisher } from "./types";
+import { PublishRejected, REQUEST_TIMEOUT_MS, type PostedImage, type PublishInput, type Publisher } from "./types";
 
 // LinkedIn supports each monthly version for at least a year, then rejects it. This one is from October 2026.
 const API_VERSION = "202610";
@@ -82,41 +82,56 @@ export async function uploadLinkedInImage(owner: string, image: PostedImage): Pr
   return value.image;
 }
 
+async function sendPost(
+  { content, image }: PublishInput,
+  lifecycleState: "PUBLISHED" | "DRAFT",
+): Promise<{ externalId: string | null; url: string | null }> {
+  const { sub } = await memberProfile();
+  const author = `urn:li:person:${sub}`;
+  const picture = image ? await image() : null;
+  const media = picture ? { media: { id: await uploadLinkedInImage(author, picture), altText: picture.alt } } : null;
+  const response = await fetch("https://api.linkedin.com/rest/posts", {
+    method: "POST",
+    headers: { ...restHeaders(), "Content-Type": "application/json" },
+    body: JSON.stringify({
+      author,
+      commentary: escapeForLinkedIn(content.body),
+      ...(media && { content: media }),
+      visibility: "PUBLIC",
+      distribution: { feedDistribution: "MAIN_FEED", targetEntities: [], thirdPartyDistributionChannels: [] },
+      lifecycleState,
+      isReshareDisabledByAuthor: false,
+    }),
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+  });
+
+  if (response.status === 401) throw new PublishRejected(TOKEN_EXPIRED);
+  if (response.status === 403) {
+    throw new PublishRejected("LinkedIn refused the post. The token needs the w_member_social permission.");
+  }
+  if (response.status >= 500) throw new Error(`LinkedIn server error ${response.status}`);
+  if (response.status !== 201) {
+    throw new PublishRejected(`LinkedIn refused the post (error ${response.status}): ${(await response.text()).slice(0, 300)}`);
+  }
+  const urn = response.headers.get("x-restli-id");
+  return { externalId: urn, url: urn ? `https://www.linkedin.com/feed/update/${urn}/` : null };
+}
+
 export const linkedinPublisher: Publisher = {
   missingSettings() {
     return process.env.LINKEDIN_ACCESS_TOKEN ? [] : ["LINKEDIN_ACCESS_TOKEN"];
   },
 
-  async publish({ content, image }) {
-    const { sub } = await memberProfile();
-    const author = `urn:li:person:${sub}`;
-    const picture = image ? await image() : null;
-    const media = picture ? { media: { id: await uploadLinkedInImage(author, picture), altText: picture.alt } } : null;
-    const response = await fetch("https://api.linkedin.com/rest/posts", {
-      method: "POST",
-      headers: { ...restHeaders(), "Content-Type": "application/json" },
-      body: JSON.stringify({
-        author,
-        commentary: escapeForLinkedIn(content.body),
-        ...(media && { content: media }),
-        visibility: "PUBLIC",
-        distribution: { feedDistribution: "MAIN_FEED", targetEntities: [], thirdPartyDistributionChannels: [] },
-        lifecycleState: "PUBLISHED",
-        isReshareDisabledByAuthor: false,
-      }),
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    });
+  async publish(input) {
+    const { externalId, url } = await sendPost(input, "PUBLISHED");
+    return { externalId, url };
+  },
 
-    if (response.status === 401) throw new PublishRejected(TOKEN_EXPIRED);
-    if (response.status === 403) {
-      throw new PublishRejected("LinkedIn refused the post. The token needs the w_member_social permission.");
-    }
-    if (response.status >= 500) throw new Error(`LinkedIn server error ${response.status}`);
-    if (response.status !== 201) {
-      throw new PublishRejected(`LinkedIn refused the post (error ${response.status}): ${(await response.text()).slice(0, 300)}`);
-    }
-    const urn = response.headers.get("x-restli-id");
-    return { externalId: urn, url: urn ? `https://www.linkedin.com/feed/update/${urn}/` : null };
+  /** LinkedIn keeps a post in the DRAFT state until it is published. Nobody else can see it. */
+  async createDraft(input) {
+    const { externalId } = await sendPost(input, "DRAFT");
+    if (!externalId) throw new PublishRejected("LinkedIn didn't name the draft, so nothing was saved.");
+    return { draftId: externalId, previewUrl: null, expiresAt: null };
   },
 
   canUnpublish() {

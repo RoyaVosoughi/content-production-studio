@@ -13,6 +13,11 @@ export type PostedImage = { jpeg: Buffer; alt: string; width: number; height: nu
  */
 export class PublishRejected extends Error {}
 
+export type PublishInput = Parameters<Publisher["publish"]>[0];
+
+/** A post held on the platform itself, not live. Nothing in it is visible to the public. */
+export type PlatformDraft = { draftId: string; previewUrl: string | null; expiresAt: Date | null };
+
 export interface Publisher {
   /** Names of the settings still missing from .env.local. */
   missingSettings(): string[];
@@ -28,6 +33,11 @@ export interface Publisher {
     /** Who is posting, for the website's article address. */
     profile?: Pick<Profile, "websiteUrl" | "blogPath"> | null;
   }): Promise<Published>;
+  /**
+   * Makes the post on the platform without publishing it. Absent when the platform has no drafts.
+   * It never makes anything public, so any failure is safe to retry.
+   */
+  createDraft?(input: PublishInput): Promise<PlatformDraft>;
   /** Whether the studio can delete a live post here itself, with the settings as they are now. */
   canUnpublish?(): boolean;
   /**

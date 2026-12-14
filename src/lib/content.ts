@@ -56,7 +56,7 @@ import {
 import { isRunning, needsPauses, pausesOf, startProcessing, type Transcriber } from "./video/footage";
 import { brandForVideo, renderedFile, renderKey, renderProblem, startRender, type Clip, type DrawCards } from "./video/render";
 import { PUBLISHERS } from "./publishers";
-import { PublishRejected, type Publisher } from "./publishers/types";
+import { PublishRejected, type PublishInput, type Publisher } from "./publishers/types";
 import { hasPlaceholder } from "./scenario";
 import { getScenario, getSibling, requireIdea, writingContext, type StudioDeps } from "./studio";
 import type { Feedback, WritingContext } from "./ai/types";
@@ -532,6 +532,37 @@ export async function checkPostable({ db, publishers }: Pick<PublishDeps, "db" |
   return { piece, content, publisher };
 }
 
+/** What a publisher gets for one version: the content and the callbacks that draw its images. */
+export async function publishInput(
+  { db, slideImages, postImage }: Pick<PublishDeps, "db" | "slideImages" | "postImage">,
+  piece: { id: string; platform: Platform },
+  idea: { language: string },
+  content: PieceContent,
+  version: number,
+): Promise<PublishInput> {
+  const language = idea.language as Language;
+  const profile = await requireProfile(db);
+  return {
+    language,
+    content,
+    key: `${piece.id}-v${version}`,
+    images: () => slideImages(content, language, slideBrand(profile)),
+    image: async () => {
+      const image = imageOf(piece.platform, content);
+      if (!image) return null;
+      const draw = postImage ?? (await import("./render")).renderPostImage;
+      const { width, height } = IMAGE_SIZES[image.size];
+      try {
+        return { jpeg: await draw(image, language, slideBrand(profile)), alt: imageAlt(image), width, height };
+      } catch (error) {
+        // Drawing happens before anything is sent, so the post certainly didn't go out.
+        throw new PublishRejected(error instanceof StudioError ? error.message : "The post's image couldn't be made, so nothing was posted.");
+      }
+    },
+    profile,
+  };
+}
+
 export async function approveAndPublish(
   { db, publishers, slideImages, postImage }: PublishDeps,
   pieceId: string,
@@ -565,27 +596,7 @@ export async function approveAndPublish(
       .set({ ...fields, updatedAt: new Date() })
       .where(eq(publications.pieceId, pieceId));
   try {
-    const language = idea.language as Language;
-    const profile = await requireProfile(db);
-    const { externalId, url } = await publisher.publish({
-      language,
-      content,
-      key: `${pieceId}-v${version}`,
-      images: () => slideImages(content, language, slideBrand(profile)),
-      image: async () => {
-        const image = imageOf(piece.platform, content);
-        if (!image) return null;
-        const draw = postImage ?? (await import("./render")).renderPostImage;
-        const { width, height } = IMAGE_SIZES[image.size];
-        try {
-          return { jpeg: await draw(image, language, slideBrand(profile)), alt: imageAlt(image), width, height };
-        } catch (error) {
-          // Drawing happens before anything is sent, so the post certainly didn't go out.
-          throw new PublishRejected(error instanceof StudioError ? error.message : "The post's image couldn't be made, so nothing was posted.");
-        }
-      },
-      profile,
-    });
+    const { externalId, url } = await publisher.publish(await publishInput({ db, slideImages, postImage }, piece, idea, content, version));
     await finish({ status: "posted", externalId, url, postedAt: new Date(), error: null });
     // Posted by hand before its time, so there's nothing left to schedule.
     await db.delete(scheduledPosts).where(eq(scheduledPosts.pieceId, pieceId));

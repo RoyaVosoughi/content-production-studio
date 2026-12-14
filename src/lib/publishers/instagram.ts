@@ -1,6 +1,6 @@
 import { missingSupabase } from "./supabase";
 import { uploadPublicImage } from "./storage";
-import { PublishRejected, REQUEST_TIMEOUT_MS, type Publisher } from "./types";
+import { PublishRejected, REQUEST_TIMEOUT_MS, type PlatformDraft, type PublishInput, type Published, type Publisher } from "./types";
 
 // Instagram API with Instagram Login: a Business or Creator account, no Facebook Page needed.
 // Steps: upload the slides, make a container for each, combine them into a carousel, wait until
@@ -49,77 +49,92 @@ async function waitUntilReady(containerId: string) {
   throw new PublishRejected("Instagram is still processing the images, so nothing was posted yet. Try again in a minute.");
 }
 
+/** Makes the unpublished media container for a carousel. Nothing is live until media_publish. */
+async function carouselContainer({ content, key, images }: PublishInput): Promise<{ accountId: string; containerId: string }> {
+  try {
+    const slides = await images();
+    const urls = await Promise.all(slides.map((image, index) => uploadPublicImage(`instagram/${key}-${index + 1}.jpg`, image)));
+    const { user_id: accountId } = await graph<{ user_id: string }>("GET", "/me", { fields: "user_id" });
+    let containerId: string;
+    if (urls.length === 1) {
+      ({ id: containerId } = await graph<{ id: string }>("POST", `/${accountId}/media`, { image_url: urls[0], caption: content.body }));
+    } else {
+      const children: string[] = [];
+      for (const url of urls) {
+        const { id } = await graph<{ id: string }>("POST", `/${accountId}/media`, { image_url: url, is_carousel_item: "true" });
+        children.push(id);
+      }
+      ({ id: containerId } = await graph<{ id: string }>("POST", `/${accountId}/media`, {
+        media_type: "CAROUSEL",
+        children: children.join(","),
+        caption: content.body,
+      }));
+    }
+    await waitUntilReady(containerId);
+    return { accountId, containerId };
+  } catch (error) {
+    // Nothing is live before media_publish, so every failure up to here is safe to retry.
+    if (error instanceof PublishRejected) throw error;
+    throw new PublishRejected(`Nothing was posted: ${error instanceof Error ? error.message : "the images couldn't be prepared"}. Please try again.`);
+  }
+}
+
+/** The one tall picture of a Story, as an unpublished container. */
+async function storyContainer({ key, image }: PublishInput): Promise<{ accountId: string; containerId: string }> {
+  try {
+    const picture = await image?.();
+    if (!picture) throw new PublishRejected("The story has no picture, so nothing was posted.");
+    const url = await uploadPublicImage(`instagram/${key}-story.jpg`, picture.jpeg);
+    const { user_id: accountId } = await graph<{ user_id: string }>("GET", "/me", { fields: "user_id" });
+    const { id: containerId } = await graph<{ id: string }>("POST", `/${accountId}/media`, { image_url: url, media_type: "STORIES" });
+    await waitUntilReady(containerId);
+    return { accountId, containerId };
+  } catch (error) {
+    if (error instanceof PublishRejected) throw error;
+    throw new PublishRejected(`Nothing was posted: ${error instanceof Error ? error.message : "the picture couldn't be prepared"}. Please try again.`);
+  }
+}
+
+/** From here the post may go live, so a lost connection is reported as unknown. */
+async function releaseContainer({ accountId, containerId }: { accountId: string; containerId: string }): Promise<Published> {
+  const { id } = await graph<{ id: string }>("POST", `/${accountId}/media_publish`, { creation_id: containerId });
+  let url: string | null = null;
+  try {
+    ({ permalink: url } = await graph<{ permalink: string }>("GET", `/${id}`, { fields: "permalink" }));
+  } catch {
+    // It's live; only its link is missing.
+  }
+  return { externalId: id, url };
+}
+
+/** Instagram keeps an unpublished container for 24 hours. */
+const CONTAINER_LIFETIME_MS = 24 * 3600 * 1000;
+const draftOf = ({ accountId, containerId }: { accountId: string; containerId: string }): PlatformDraft => ({
+  draftId: `${accountId}:${containerId}`,
+  previewUrl: null,
+  expiresAt: new Date(Date.now() + CONTAINER_LIFETIME_MS),
+});
+
 export const instagramPublisher: Publisher = {
   missingSettings() {
     return [...(process.env.INSTAGRAM_ACCESS_TOKEN ? [] : ["INSTAGRAM_ACCESS_TOKEN"]), ...missingSupabase()];
   },
-
-  async publish({ content, key, images }) {
-    let containerId: string;
-    let accountId: string;
-    try {
-      const slides = await images();
-      const urls = await Promise.all(slides.map((image, index) => uploadPublicImage(`instagram/${key}-${index + 1}.jpg`, image)));
-      ({ user_id: accountId } = await graph<{ user_id: string }>("GET", "/me", { fields: "user_id" }));
-      if (urls.length === 1) {
-        ({ id: containerId } = await graph<{ id: string }>("POST", `/${accountId}/media`, { image_url: urls[0], caption: content.body }));
-      } else {
-        const children: string[] = [];
-        for (const url of urls) {
-          const { id } = await graph<{ id: string }>("POST", `/${accountId}/media`, { image_url: url, is_carousel_item: "true" });
-          children.push(id);
-        }
-        ({ id: containerId } = await graph<{ id: string }>("POST", `/${accountId}/media`, {
-          media_type: "CAROUSEL",
-          children: children.join(","),
-          caption: content.body,
-        }));
-      }
-      await waitUntilReady(containerId);
-    } catch (error) {
-      // Nothing is live before media_publish, so every failure up to here is safe to retry.
-      if (error instanceof PublishRejected) throw error;
-      throw new PublishRejected(`Nothing was posted: ${error instanceof Error ? error.message : "the images couldn't be prepared"}. Please try again.`);
-    }
-
-    // From here the post may go live, so a lost connection is reported as unknown.
-    const { id } = await graph<{ id: string }>("POST", `/${accountId}/media_publish`, { creation_id: containerId });
-    let url: string | null = null;
-    try {
-      ({ permalink: url } = await graph<{ permalink: string }>("GET", `/${id}`, { fields: "permalink" }));
-    } catch {
-      // It's live; only its link is missing.
-    }
-    return { externalId: id, url };
+  async publish(input) {
+    return releaseContainer(await carouselContainer(input));
+  },
+  async createDraft(input) {
+    return draftOf(await carouselContainer(input));
   },
 };
 
 /** Instagram Stories: the one tall picture, with no caption. The same safe order as a carousel: only the last call can make it live. */
 export const instagramStoryPublisher: Publisher = {
   missingSettings: () => instagramPublisher.missingSettings(),
-
-  async publish({ key, image }) {
-    let containerId: string;
-    let accountId: string;
-    try {
-      const picture = await image?.();
-      if (!picture) throw new PublishRejected("The story has no picture, so nothing was posted.");
-      const url = await uploadPublicImage(`instagram/${key}-story.jpg`, picture.jpeg);
-      ({ user_id: accountId } = await graph<{ user_id: string }>("GET", "/me", { fields: "user_id" }));
-      ({ id: containerId } = await graph<{ id: string }>("POST", `/${accountId}/media`, { image_url: url, media_type: "STORIES" }));
-      await waitUntilReady(containerId);
-    } catch (error) {
-      if (error instanceof PublishRejected) throw error;
-      throw new PublishRejected(`Nothing was posted: ${error instanceof Error ? error.message : "the picture couldn't be prepared"}. Please try again.`);
-    }
-    const { id } = await graph<{ id: string }>("POST", `/${accountId}/media_publish`, { creation_id: containerId });
-    let url: string | null = null;
-    try {
-      ({ permalink: url } = await graph<{ permalink: string }>("GET", `/${id}`, { fields: "permalink" }));
-    } catch {
-      // It's live; only its link is missing.
-    }
-    return { externalId: id, url };
+  async publish(input) {
+    return releaseContainer(await storyContainer(input));
+  },
+  async createDraft(input) {
+    return draftOf(await storyContainer(input));
   },
 };
 

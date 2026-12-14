@@ -540,6 +540,25 @@ export const publishChoices = pgTable("publish_choices", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+/**
+ * The draft made in Publish step 2 for one version of a post. "platform": held on the network itself,
+ * not public. "studio": the network has no drafts, so the studio holds the exact package until you
+ * approve it. A new version of the post makes the draft out of date.
+ */
+export const platformDrafts = pgTable("platform_drafts", {
+  pieceId: uuid("piece_id")
+    .primaryKey()
+    .references(() => pieces.id, { onDelete: "cascade" }),
+  version: integer("version").notNull(),
+  kind: text("kind").$type<"platform" | "studio">().notNull(),
+  externalId: text("external_id"),
+  previewUrl: text("preview_url"),
+  expiresAt: timestamp("expires_at", { withTimezone: true }),
+  status: text("status").$type<"ready" | "failed">().notNull(),
+  error: text("error"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 export type ResultNumbers = Partial<Record<"views" | "likes" | "comments" | "shares" | "saves" | "follows", number>>;
 
 /** The numbers you read off a live post, the last time you checked it. */
@@ -836,6 +855,17 @@ CREATE TABLE IF NOT EXISTS publish_choices (
   at timestamptz,
   audience text NOT NULL DEFAULT 'followers',
   updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS platform_drafts (
+  piece_id uuid PRIMARY KEY REFERENCES pieces(id) ON DELETE CASCADE,
+  version integer NOT NULL,
+  kind text NOT NULL,
+  external_id text,
+  preview_url text,
+  expires_at timestamptz,
+  status text NOT NULL,
+  error text,
+  created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE TABLE IF NOT EXISTS post_results (
   piece_id uuid PRIMARY KEY REFERENCES pieces(id) ON DELETE CASCADE,

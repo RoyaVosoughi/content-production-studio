@@ -867,6 +867,14 @@ export async function chooseModeAction(_: ActionState, form: FormData) {
   });
 }
 
+/** Publish step 2: makes the draft on the platform, which is not public. */
+export async function makeDraftAction(_: ActionState, form: FormData) {
+  return perform(async () => {
+    const { makeDraft } = await import("@/lib/publish-draft");
+    await makeDraft(await content.defaultPublishDeps(), text(form, "pieceId"), versionFrom(form));
+  });
+}
+
 /** Your weekly posting pattern: the channels for each weekday, the time, and the days between one idea's posts. */
 export async function saveWeekPlanAction(_: ActionState, form: FormData) {
   return perform(async () => {

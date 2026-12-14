@@ -1,4 +1,5 @@
 import { and, asc, eq } from "drizzle-orm";
+import { currentDraft, type DraftInfo } from "./publish-draft";
 import { getWeekPlan, loadWeek } from "./calendar";
 import type { Db } from "./db/client";
 import { ideas, pieces, publications, publishChoices, scheduledPosts, studioItems } from "./db/schema";
@@ -33,6 +34,8 @@ export type QueueEntry = {
   /** The choice for this exact version, or null when none is made or it was made for an older version. */
   choice: { mode: PublishMode; at: Date | null; audience: Audience } | null;
   /** The time the weekly calendar would give this post, or the next usual time. */
+  /** The draft made in step 2 for this version, or null. */
+  draft: DraftInfo | null;
   suggestedAt: Date;
   createdAt: Date;
 };
@@ -126,6 +129,7 @@ export async function publishQueue(db: Db, language: string, firstDay: number, n
       error: publication?.error ?? null,
       choice:
         choice && choice.version === piece.currentVersion ? { mode: choice.mode, at: choice.at, audience: choice.audience } : null,
+      draft: await currentDraft(db, piece.id),
       suggestedAt: suggested.get(piece.id) ?? nextUsualTime(plan.time, now),
       createdAt: piece.createdAt,
     });

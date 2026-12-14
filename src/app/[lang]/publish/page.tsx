@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { ActionForm, SubmitButton } from "@/components/action-form";
+import { makeDraftAction } from "@/app/actions";
 import { PublishMode } from "@/components/publish-mode";
 import { textDirection } from "@/lib/language";
 import { platformLabel } from "@/lib/platforms";
@@ -94,7 +96,32 @@ export default async function PublishPage({ params }: { params: Promise<{ lang: 
                         />
                       </div>
                     </details>
-                    {chosen && <p className="mt-3 text-xs text-ink-soft">{p.nextStep}</p>}
+                    {chosen && (
+                      <section className="mt-4 rounded-lg bg-canvas p-3" data-draft={entry.draft?.status ?? "none"}>
+                        <h3 className="label mb-2">{p.draftTitle}</h3>
+                        {entry.draft?.status === "ready" && (
+                          <>
+                            <p className="text-sm font-medium">
+                              {(entry.draft.kind === "platform" ? p.draftPlatform : p.draftStudio).replace("{platform}", platformLabel(entry.platform, lang))}
+                            </p>
+                            {entry.draft.expiresAt && <p className="mt-1 text-xs text-ink-soft">{p.draftExpires.replace("{time}", scheduleLabel(entry.draft.expiresAt, lang))}</p>}
+                            <p className="mt-2 text-xs text-ink-soft">{p.draftNext}</p>
+                          </>
+                        )}
+                        {entry.draft?.status === "failed" && (
+                          <p role="alert" className="text-sm">
+                            <span className="font-semibold text-danger">{p.draftFailed}</span> {entry.draft.error}
+                          </p>
+                        )}
+                        <ActionForm action={makeDraftAction} className="mt-2">
+                          <input type="hidden" name="pieceId" value={entry.pieceId} />
+                          <input type="hidden" name="version" value={entry.version} />
+                          <SubmitButton pendingLabel={p.makingDraft} className={entry.draft?.status === "ready" ? "btn-quiet" : "btn-primary"}>
+                            {entry.draft ? p.makeDraftAgain : p.makeDraft}
+                          </SubmitButton>
+                        </ActionForm>
+                      </section>
+                    )}
                   </div>
                 )}
               </li>
