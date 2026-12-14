@@ -201,3 +201,21 @@ export async function reopenEvaluation(db: Db, id: string): Promise<StoredEvalua
   if (!row) throw new StudioError("This plan is not approved.");
   return row;
 }
+
+/** The newest plan you approved, preferring the language the scout is working in. Null when none is approved. */
+export async function latestApprovedPlan(db: Db, language: Language): Promise<StoredEvaluation | null> {
+  const rows = await db.select().from(evaluations).where(eq(evaluations.status, "approved")).orderBy(desc(evaluations.periodTo), desc(evaluations.approvedAt)).limit(10);
+  return rows.find((row) => row.language === language) ?? rows[0] ?? null;
+}
+
+/** The approved plan as lines for the scout to weigh. They carry the period, so an old plan reads as old. */
+export function approvedPlanLines(plan: StoredEvaluation | null): string[] {
+  if (!plan) return [];
+  const period = `${dayKey(plan.periodFrom)} to ${dayKey(new Date(plan.periodTo.getTime() - 1))}`;
+  const { good, weak, focus } = plan.content;
+  return [
+    ...good.map((line) => `Approved plan (${period}), was good: ${line}`),
+    ...weak.map((line) => `Approved plan (${period}), was weak: ${line}`),
+    ...focus.map((line) => `Approved plan (${period}), work more on: ${line}`),
+  ];
+}

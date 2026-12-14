@@ -5,6 +5,7 @@ import type { Db } from "./db/client";
 import { newsItems } from "./db/schema";
 import { topicWords } from "./duplicate";
 import { StudioError } from "./errors";
+import { approvedPlanLines, latestApprovedPlan } from "./evaluation";
 import { bestAndWorst, patternsOf } from "./insights";
 import type { Language } from "./language";
 import { cleanChannel, isNewsChannel, type NewsChannel } from "./news-channels";
@@ -93,6 +94,11 @@ export async function actionPlan(db: Db, language: Language, now = new Date()): 
   return actionPlanFrom(rows.filter((row) => row.language === language), now);
 }
 
+/** What the scout weighs: the plan you approved after the last evaluation, then the week's numbers. */
+async function scoutPlanLines(db: Db, language: Language, now = new Date()): Promise<string[]> {
+  return [...approvedPlanLines(await latestApprovedPlan(db, language)), ...planLines(await actionPlan(db, language, now))];
+}
+
 const planLines = (plan: ActionPlan) => [
   ...plan.strong.map((title) => `Strong this week: ${title}`),
   ...plan.weak.map((title) => `Weak this week: ${title}`),
@@ -175,7 +181,7 @@ export async function collectNews(
       pasted: pasted.has(item.url),
     })),
     focus: request,
-    actionPlan: planLines(await actionPlan(db, language, now)),
+    actionPlan: await scoutPlanLines(db, language, now),
     today: now.toISOString().slice(0, 10),
   });
   stopIfAsked();
@@ -247,7 +253,7 @@ export async function reanalyseNews({ db, writer }: StudioDeps, id: string, requ
   const [analysis] = await writer.analyseNews(await writingContext(db, language), {
     items: [{ number: 1, title: item.title, url: item.url, content: item.excerpt, publishedDate: item.publishedDate, pasted: true }],
     focus: "",
-    actionPlan: planLines(await actionPlan(db, language)),
+    actionPlan: await scoutPlanLines(db, language),
     today: new Date().toISOString().slice(0, 10),
     revise: { previous: { summary: item.summary, angle: item.angle, importance: item.importance, channel: item.suggested }, request },
   });

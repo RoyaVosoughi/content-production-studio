@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { NewsAnalysis, NewsCandidate, SearchResult, WritingModel } from "@/lib/ai/types";
 import { collectNews, dropRepeats, listNews, normalizeUrl, reanalyseNews, saveNewsEdit, toggleRoute } from "@/lib/news";
-import { brandKits } from "@/lib/db/schema";
+import { brandKits, evaluations } from "@/lib/db/schema";
 import { getBrandKit, type StudioDeps } from "@/lib/studio";
 import { studioDb } from "./fixtures/brand";
 
@@ -116,5 +116,39 @@ describe("changing an analysis", () => {
     expect((await current())?.angle).toBe("Sharper");
     await saveNewsEdit(deps.db, item.id, { summary: "My words", angle: "Mine" });
     expect(await current()).toMatchObject({ summary: "My words", angle: "Mine" });
+  });
+});
+
+describe("the approved evaluation plan", () => {
+  const plan = { language: "en", periodKind: "week", periodFrom: new Date(2026, 11, 1), periodTo: new Date(2026, 11, 8), content: { good: ["Café stories did well"], weak: [], focus: ["More café stories"], why: "" } };
+  const sentToScout = () => (analyseNews.mock.calls.at(-1)![1] as { actionPlan: string[] }).actionPlan;
+
+  it("goes to the scout when collecting, and a draft doesn't", async () => {
+    await deps.db.insert(evaluations).values({ ...plan, status: "draft" });
+    await collectNews(deps, "en", "");
+    expect(sentToScout().some((line) => line.includes("Approved plan"))).toBe(false);
+
+    await deps.db.update(evaluations).set({ status: "approved", approvedAt: new Date() });
+    await deps.db.delete((await import("@/lib/db/schema")).newsItems);
+    await collectNews(deps, "en", "");
+    expect(sentToScout()).toContain("Approved plan (2026-12-01 to 2026-12-07), work more on: More café stories");
+    expect(sentToScout()).toContain("Approved plan (2026-12-01 to 2026-12-07), was good: Café stories did well");
+  });
+
+  it("goes to the scout when it redoes one item, and the newest approved plan wins", async () => {
+    await deps.db.insert(evaluations).values({ ...plan, status: "approved", approvedAt: new Date() });
+    await deps.db.insert(evaluations).values({
+      ...plan,
+      periodFrom: new Date(2026, 11, 8),
+      periodTo: new Date(2026, 11, 15),
+      content: { good: [], weak: [], focus: ["Newer focus"], why: "" },
+      status: "approved",
+      approvedAt: new Date(),
+    });
+    await collectNews(deps, "en", "");
+    const [item] = await listNews(deps.db, "en");
+    await reanalyseNews(deps, item.id, "Be sharper");
+    const lines = sentToScout().filter((line) => line.startsWith("Approved plan"));
+    expect(lines).toEqual(["Approved plan (2026-12-08 to 2026-12-14), work more on: Newer focus"]);
   });
 });

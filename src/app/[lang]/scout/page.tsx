@@ -5,6 +5,7 @@ import { BrandSection } from "@/components/brand-section";
 import { ScoutProgress } from "@/components/scout-progress";
 import { scoutProgressText, type Strings } from "@/lib/i18n";
 import { textDirection, uiLocale, type UiLanguage } from "@/lib/language";
+import { latestApprovedPlan } from "@/lib/evaluation";
 import { actionPlan, brandReady, listNews, type NewsFilter, type NewsItem } from "@/lib/news";
 import { isNewsChannel, NEWS_CHANNELS, type NewsChannel } from "@/lib/news-channels";
 import { currentScoutJob } from "@/lib/scout-job";
@@ -119,11 +120,12 @@ export default async function ScoutPage({
   const n = t.news;
   const filter = FILTERS.find((value) => value === show) ?? "all";
   const channel: NewsChannel | undefined = filter === "sent" && queue && isNewsChannel(queue) ? queue : undefined;
-  const [items, sent, plan, kit] = await Promise.all([
+  const [items, sent, plan, kit, approved] = await Promise.all([
     listNews(db, view, filter, channel),
     listNews(db, view, "sent"),
     actionPlan(db, view),
     getBrandKit(db, view),
+    latestApprovedPlan(db, view),
   ]);
   const href = (next: NewsFilter, nextQueue?: NewsChannel) =>
     `/${lang}/scout${next === "all" ? "" : `?show=${next}${nextQueue ? `&queue=${nextQueue}` : ""}`}`;
@@ -166,6 +168,44 @@ export default async function ScoutPage({
 
       <section className="mt-4 rounded-xl bg-paper p-4 text-sm" data-action-plan>
         <h2 className="font-semibold">{n.planTitle}</h2>
+        {approved && (
+          <div className="mt-2 rounded-lg border border-leaf/40 p-3" data-approved-plan>
+            <p className="flex flex-wrap items-center justify-between gap-2 font-medium text-leaf">
+              <span>
+                {n.approvedPlan
+                  .replace("{from}", new Intl.DateTimeFormat(uiLocale(lang), { dateStyle: "medium" }).format(approved.periodFrom))
+                  .replace("{to}", new Intl.DateTimeFormat(uiLocale(lang), { dateStyle: "medium" }).format(new Date(approved.periodTo.getTime() - 1)))}
+              </span>
+              <Link href={`/${lang}/evaluation`} className="text-sm font-normal text-cobalt underline underline-offset-2">
+                {n.approvedPlanOpen}
+              </Link>
+            </p>
+            <dl className="mt-2 space-y-1">
+              {(
+                [
+                  [t.evaluation.planGood, approved.content.good],
+                  [t.evaluation.planWeak, approved.content.weak],
+                  [t.evaluation.planFocus, approved.content.focus],
+                ] as const
+              )
+                .filter(([, values]) => values.length > 0)
+                .map(([name, values]) => (
+                  <div key={name}>
+                    <dt className="label">{name}</dt>
+                    <dd>
+                      <ul className="list-disc ps-5">
+                        {values.map((value) => (
+                          <li key={value}>
+                            <bdi>{value}</bdi>
+                          </li>
+                        ))}
+                      </ul>
+                    </dd>
+                  </div>
+                ))}
+            </dl>
+          </div>
+        )}
         {planRows.length > 0 ? (
           <dl className="mt-2 space-y-1">
             {planRows.map(([name, values]) => (
@@ -178,7 +218,7 @@ export default async function ScoutPage({
             ))}
           </dl>
         ) : (
-          <p className="mt-1 text-ink-soft">{n.planEmpty}</p>
+          !approved && <p className="mt-1 text-ink-soft">{n.planEmpty}</p>
         )}
       </section>
 
