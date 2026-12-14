@@ -33,6 +33,7 @@ function makeWriter(): { [K in keyof WritingModel]: ReturnType<typeof vi.fn> } {
     planAnimation: vi.fn(),
     findMoments: vi.fn(async () => ({ moments: [] })),
     analyseNews: vi.fn(),
+    evaluate: vi.fn(),
     writeStudioArticle: vi.fn(),
     writeStudioPost: vi.fn(),
     writeImageWords: vi.fn(),

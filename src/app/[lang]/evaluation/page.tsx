@@ -1,4 +1,7 @@
 import Link from "next/link";
+import { ActionForm, SubmitButton } from "@/components/action-form";
+import { evaluatePeriodAction } from "@/app/actions";
+import { currentEvaluation } from "@/lib/evaluation";
 import { StandingBadge } from "@/components/results-parts";
 import { formatNumber } from "@/components/team-parts";
 import { collectStats, customPeriod, dayKey, periodFor, ACCOUNT_NAMES, type Period } from "@/lib/evaluation-stats";
@@ -27,6 +30,7 @@ export default async function EvaluationPage({ params, searchParams }: { params:
   const badRange = tab === "custom" && !!query.from && !!query.to && !custom;
   const period: Period = custom ?? periodFor(tab === "month" ? "month" : "week");
   const stats = await collectStats(db, period);
+  const plan = await currentEvaluation(db, lang, period);
 
   // Farsi uses the Gregorian calendar here, as the calendar does.
   const locale = lang === "fa" ? `${uiLocale(lang)}-u-ca-gregory` : uiLocale(lang);
@@ -202,6 +206,69 @@ export default async function EvaluationPage({ params, searchParams }: { params:
           </div>
         )}
         <p className="mt-2 text-xs text-ink-soft">{e.followsNote}</p>
+      </section>
+
+      <section className="mt-8 rounded-xl border border-mist p-5" data-plan>
+        <h2 className="font-display text-2xl font-semibold">{e.planTitle}</h2>
+        <p className="mt-1 text-sm text-ink-soft">{e.planIntro}</p>
+
+        {plan && (
+          <div className="mt-5" data-plan-status={plan.status}>
+            <p className="mb-3 inline-block rounded-full bg-mist px-2.5 py-0.5 text-xs font-semibold text-ink-soft">{e.planDraft}</p>
+            <div className="grid gap-4 md:grid-cols-3">
+              {(
+                [
+                  ["good", e.planGood, "text-leaf", plan.content.good],
+                  ["weak", e.planWeak, "text-danger", plan.content.weak],
+                  ["focus", e.planFocus, "text-cobalt", plan.content.focus],
+                ] as const
+              ).map(([id, label, colour, points]) => (
+                <div key={id} data-plan-part={id}>
+                  <h3 className={`font-semibold ${colour}`}>{label}</h3>
+                  {points.length === 0 ? (
+                    <p className="mt-2 text-sm text-ink-soft">{e.planNoPoints}</p>
+                  ) : (
+                    <ul className="mt-2 list-disc space-y-2 ps-5 text-sm">
+                      {points.map((point) => (
+                        <li key={point}>{point}</li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              ))}
+            </div>
+            {plan.content.why && (
+              <p className="mt-4 text-sm text-ink-soft" data-plan-why>
+                <b className="text-ink">{e.planWhy}: </b>
+                {plan.content.why}
+              </p>
+            )}
+          </div>
+        )}
+
+        {stats.published === 0 ? (
+          <p className="mt-4 text-sm text-ink-soft">{e.planEmptyPeriod}</p>
+        ) : (
+          <ActionForm action={evaluatePeriodAction} className="mt-5 space-y-3">
+            <input type="hidden" name="language" value={lang} />
+            <input type="hidden" name="period" value={tab === "custom" && custom ? "custom" : tab === "month" ? "month" : "week"} />
+            {custom && <input type="hidden" name="from" value={dayKey(custom.from)} />}
+            {custom && <input type="hidden" name="to" value={dayKey(new Date(custom.to.getTime() - 1))} />}
+            {plan ? (
+              <>
+                <label className="block text-sm font-medium">
+                  {e.planFeedbackLabel}
+                  <textarea name="request" rows={2} maxLength={1000} placeholder={e.planFeedbackHint} className="field mt-1 block w-full" />
+                </label>
+                <SubmitButton pendingLabel={e.planMaking}>{e.planRedo}</SubmitButton>
+              </>
+            ) : (
+              <SubmitButton pendingLabel={e.planMaking} className="btn-primary">
+                {e.planMake}
+              </SubmitButton>
+            )}
+          </ActionForm>
+        )}
       </section>
     </>
   );

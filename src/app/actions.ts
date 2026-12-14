@@ -14,6 +14,8 @@ import { savePhoto } from "@/lib/media";
 import { saveSlideAudio } from "@/lib/video/slideshow";
 import { useStoryVideo } from "@/lib/story-video";
 import * as news from "@/lib/news";
+import * as evaluation from "@/lib/evaluation";
+import { customPeriod, periodFor, type Period } from "@/lib/evaluation-stats";
 import * as carousel from "@/lib/carousel";
 import * as reels from "@/lib/reels";
 import * as libraryClips from "@/lib/library-clips";
@@ -194,6 +196,27 @@ export async function routeNewsAction(_: ActionState, form: FormData) {
 export async function reanalyseNewsAction(_: ActionState, form: FormData) {
   return perform(async () => {
     await news.reanalyseNews(await studio.defaultDeps(), text(form, "newsId"), requestFrom(form));
+  });
+}
+
+// ---- Evaluation ----
+
+/** The period the dashboard was showing: the same tab and dates as its address. */
+function periodOf(form: FormData): Period {
+  const tab = text(form, "period");
+  if (tab === "custom") {
+    const period = customPeriod(text(form, "from"), text(form, "to"));
+    if (!period) throw new StudioError("Choose two real days, the first not after the last.");
+    return period;
+  }
+  return periodFor(tab === "month" ? "month" : "week");
+}
+
+export async function evaluatePeriodAction(_: ActionState, form: FormData) {
+  return perform(async () => {
+    const ui = text(form, "language");
+    const language = ui === "fa" ? "fa" : "en";
+    await evaluation.evaluatePeriod(await studio.defaultDeps(), periodOf(form), language, optionalRequest(form));
   });
 }
 

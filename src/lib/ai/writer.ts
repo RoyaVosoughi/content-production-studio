@@ -15,6 +15,7 @@ import {
   CarouselSlidesSchema,
   CoverTitlesSchema,
   ReelScriptSchema,
+  EvaluationSchema,
   NewsBatchSchema,
   ImageWordsSchema,
   TemplateLookSchema,
@@ -365,6 +366,43 @@ ${JSON.stringify(items)}
 </search_results>`;
       const { items: analysed } = await run("scout", context, prompt, NewsBatchSchema);
       return analysed;
+    },
+
+    evaluate(context, { dashboard, earlierPlans, today, revise }) {
+      return run(
+        "scout",
+        context,
+        `Today is ${today}. {OWNER} publishes content to grow an audience, and each post has one goal: attract audience, build credibility or introduce a product. Below is the dashboard for one period, worked out by code. Evaluate it for {OWNER}.
+${
+  revise
+    ? `
+{OWNER} wants a new evaluation. Their feedback comes first.
+<previous_evaluation>${JSON.stringify(revise.previous)}</previous_evaluation>
+<feedback>${revise.request}</feedback>
+`
+    : ""
+}
+Rules:
+- Use only the numbers and posts in the dashboard. Never invent a number, a post or a cause you can't see.
+- Compare like with like: a post's standing is against {OWNER}'s own usual on that network, so don't call a post strong only because its raw views are large.
+- Each point is one short sentence that names the post, topic, network or goal and the number behind it.
+- "focus" is what to make or do more of next period, concrete enough for the idea scout to act on.
+- With few posts or few numbers, say so in "why" and keep the lists short. An empty list is better than a guess.
+- If an earlier plan asked for something, say whether this period shows it helped.
+${
+  earlierPlans.length
+    ? `
+<earlier_plans>
+${earlierPlans.join("\n---\n")}
+</earlier_plans>
+`
+    : ""
+}
+<dashboard>
+${dashboard}
+</dashboard>`,
+        EvaluationSchema,
+      );
     },
 
     writePiece(context, { platform, scenario, sources, channel, hookRecord, feedback }) {
@@ -800,6 +838,7 @@ export const studioWriter: WritingModel = {
   planAnimation: (...args) => activeWriter().planAnimation(...args),
   findMoments: (...args) => activeWriter().findMoments(...args),
   analyseNews: (...args) => activeWriter().analyseNews(...args),
+  evaluate: (...args) => activeWriter().evaluate(...args),
   reviewPiece: (...args) => activeWriter().reviewPiece(...args),
   writeStudioPost: (...args) => activeWriter().writeStudioPost(...args),
   writeStudioArticle: (...args) => activeWriter().writeStudioArticle(...args),

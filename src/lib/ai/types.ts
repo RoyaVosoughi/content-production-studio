@@ -45,6 +45,15 @@ export const NewsAnalysisSchema = z.object({
 export type NewsAnalysis = z.infer<typeof NewsAnalysisSchema>;
 export const NewsBatchSchema = z.object({ items: z.array(NewsAnalysisSchema) });
 
+/** The evaluator's reading of one period: short sentences, each about something in the numbers. */
+export const EvaluationSchema = z.object({
+  good: z.array(z.string()).describe("What was strong this period, each one a short sentence naming the post, topic or goal and the number that shows it"),
+  weak: z.array(z.string()).describe("What was weak, in the same way"),
+  focus: z.array(z.string()).describe("What to work on more next period: concrete things to make, not general advice"),
+  why: z.string().describe("Two or three sentences on the most likely reasons, saying where the numbers are too few to be sure"),
+});
+export type Evaluation = z.infer<typeof EvaluationSchema>;
+
 export type NewsCandidate = { number: number; title: string; url: string; content: string; publishedDate: string | null; pasted: boolean };
 
 export const ScenarioSchema = z.object({
@@ -339,6 +348,18 @@ export interface WritingModel {
       revise?: { previous: unknown; request: string };
     },
   ): Promise<NewsAnalysis[]>;
+  /** The evaluator reads one period's dashboard and earlier plans, or redoes its reading with your feedback. */
+  evaluate(
+    context: WritingContext,
+    input: {
+      /** The dashboard as plain lines of numbers. */
+      dashboard: string;
+      /** The approved plans of earlier periods, newest first. */
+      earlierPlans: string[];
+      today: string;
+      revise?: { previous: Evaluation; request: string };
+    },
+  ): Promise<Evaluation>;
   writePiece(
     context: WritingContext,
     input: {

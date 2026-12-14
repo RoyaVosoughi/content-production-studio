@@ -573,6 +573,33 @@ export const postResults = pgTable("post_results", {
   checkedAt: timestamp("checked_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+/** What the AI evaluator found about one period: what was strong, what was weak, what to work on more. */
+export type EvaluationContent = { good: string[]; weak: string[]; focus: string[]; why: string };
+
+/** One evaluation per period and language. It stays a draft until you approve it as the action plan. */
+export const evaluations = pgTable(
+  "evaluations",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    language: text("language").notNull(),
+    periodKind: text("period_kind").notNull(),
+    periodFrom: timestamp("period_from", { withTimezone: true }).notNull(),
+    periodTo: timestamp("period_to", { withTimezone: true }).notNull(),
+    content: jsonb("content").$type<EvaluationContent>().notNull(),
+    /** What the last draft said before you asked for a change, so a change can be compared. */
+    previous: jsonb("previous").$type<EvaluationContent | null>(),
+    /** What you asked for in the last change, if any. */
+    feedback: text("feedback").notNull().default(""),
+    /** Counts every draft made or edited; a change made from an older copy is refused. */
+    version: integer("version").notNull().default(1),
+    status: text("status").notNull().default("draft"),
+    approvedAt: timestamp("approved_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [unique("evaluations_period").on(table.language, table.periodFrom, table.periodTo)],
+);
+
 /** One reading of a network's follower count per day, so growth can be told for any stretch of days. */
 export const followerCounts = pgTable(
   "follower_counts",
@@ -888,6 +915,22 @@ CREATE TABLE IF NOT EXISTS post_results (
   numbers jsonb NOT NULL,
   note text NOT NULL DEFAULT '',
   checked_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS evaluations (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  language text NOT NULL,
+  period_kind text NOT NULL,
+  period_from timestamptz NOT NULL,
+  period_to timestamptz NOT NULL,
+  content jsonb NOT NULL,
+  previous jsonb,
+  feedback text NOT NULL DEFAULT '',
+  version integer NOT NULL DEFAULT 1,
+  status text NOT NULL DEFAULT 'draft',
+  approved_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT evaluations_period UNIQUE (language, period_from, period_to)
 );
 CREATE TABLE IF NOT EXISTS follower_counts (
   platform text NOT NULL,
