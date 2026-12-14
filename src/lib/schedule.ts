@@ -1,7 +1,7 @@
 import { and, asc, eq, inArray, lte } from "drizzle-orm";
 import { approveAndPublish, checkPostable, type PublishDeps } from "./content";
 import type { Db } from "./db/client";
-import { ideas, pieces, publications, scheduledPosts } from "./db/schema";
+import { ideas, pieces, platformDrafts, publications, scheduledPosts } from "./db/schema";
 import { StudioError } from "./errors";
 import { isPlatform, type Platform } from "./platforms";
 
@@ -89,7 +89,9 @@ export async function runDueSchedules(deps: PublishDeps, now = new Date()): Prom
       continue;
     }
     try {
-      await approveAndPublish(deps, row.pieceId, row.version);
+      await approveAndPublish(deps, row.pieceId, row.version, { draftId: await releasableDraft(deps, piece, row.version, now) });
+      const [after] = await db.select().from(publications).where(eq(publications.pieceId, row.pieceId));
+      if (after?.status === "posted") await db.delete(platformDrafts).where(eq(platformDrafts.pieceId, row.pieceId));
       // The post's own status now shows whether it went out.
       await cancelSchedule(db, row.pieceId);
     } catch (error) {
@@ -97,6 +99,17 @@ export async function runDueSchedules(deps: PublishDeps, now = new Date()): Prom
       await mark("failed", error instanceof StudioError ? error.message : "Something went wrong at the scheduled time, so nothing was posted.");
     }
   }
+}
+
+/**
+ * The approved draft on the platform, when it is still there to release. Without it (never made, not approved,
+ * or already gone from the platform) the approved version is sent again as it is.
+ */
+async function releasableDraft(deps: PublishDeps, piece: { id: string; platform: string }, version: number, now: Date): Promise<string | undefined> {
+  const [draft] = await deps.db.select().from(platformDrafts).where(eq(platformDrafts.pieceId, piece.id));
+  if (!draft || draft.version !== version || draft.kind !== "platform" || draft.status !== "ready" || !draft.approvedAt || !draft.externalId) return undefined;
+  if (draft.expiresAt && draft.expiresAt.getTime() <= now.getTime()) return undefined;
+  return deps.publishers[piece.platform as Platform]?.releaseDraft ? draft.externalId : undefined;
 }
 
 /** A send that was cut off when the studio stopped: the post's own status says what happened. */

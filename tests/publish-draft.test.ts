@@ -116,12 +116,10 @@ describe("publish step 2: the draft", () => {
     expect(createDraft).toHaveBeenCalledOnce();
   });
 
-  it("refuses a draft that would expire before the chosen time", async () => {
+  it("still makes a draft that will expire before the chosen time", async () => {
     const id = await post("instagram");
     const now = new Date(2026, 11, 14, 10, 0);
     await chooseMode(db, id, 1, { mode: "schedule", at: new Date(now.getTime() + 3 * 24 * 3600_000) }, now);
-    await expect(makeDraft(deps, id, 1, now)).rejects.toThrow("24 hours");
-    await chooseMode(db, id, 1, { mode: "schedule", at: new Date(now.getTime() + 5 * 3600_000) }, now);
     await makeDraft(deps, id, 1, now);
     expect(createDraft).toHaveBeenCalledOnce();
   });

@@ -4,6 +4,7 @@ import { ideas, pieces, platformDrafts, publications, publishChoices, scheduledP
 import { onePerPost } from "./in-flight";
 import { StudioError } from "./errors";
 import { PLATFORM_NAMES, type Platform } from "./platforms";
+import { schedulePost } from "./schedule";
 import { PublishRejected } from "./publishers/types";
 
 // The Publish stage, step 2: the post is made on the platform itself, but not published. A platform
@@ -25,13 +26,6 @@ async function makeDraftNow(deps: Draftable, pieceId: string, version: number, n
   }
   const [choice] = await db.select().from(publishChoices).where(eq(publishChoices.pieceId, pieceId));
   if (!choice || choice.version !== version) throw new StudioError("Choose how this post goes out first.");
-  // A draft that expires before the chosen time would be gone when it is needed.
-  if (publisher.createDraft && publisher.draftLifetimeHours && choice.mode === "schedule" && choice.at) {
-    const hours = publisher.draftLifetimeHours;
-    if (choice.at.getTime() - now.getTime() > hours * 3600 * 1000) {
-      throw new StudioError(`${PLATFORM_NAMES[piece.platform as Platform]} keeps a draft for ${hours} hours. Make the draft within a day of the time you chose.`);
-    }
-  }
   const [old] = await db.select().from(platformDrafts).where(eq(platformDrafts.pieceId, pieceId));
   const [idea] = await db.select().from(ideas).where(eq(ideas.id, piece.ideaId));
 
@@ -86,6 +80,23 @@ export async function publishDraftNow(deps: PublishDeps, pieceId: string, versio
   const [publication] = await db.select().from(publications).where(eq(publications.pieceId, pieceId));
   // The draft has served its purpose once the post is live.
   if (publication?.status === "posted") await db.delete(platformDrafts).where(eq(platformDrafts.pieceId, pieceId));
+}
+
+/**
+ * Publish step 5: the approved draft is scheduled for the time chosen in step 1. The studio's clock then
+ * releases it at that time. A draft that the platform has deleted by then (Instagram keeps one for 24 hours)
+ * is not a problem: the same approved version is sent again, exactly as you checked it.
+ */
+export async function scheduleDraft(deps: PublishDeps, pieceId: string, version: number, now = new Date()) {
+  const { db } = deps;
+  const [choice] = await db.select().from(publishChoices).where(eq(publishChoices.pieceId, pieceId));
+  const [row] = await db.select({ draft: platformDrafts, version: pieces.currentVersion }).from(platformDrafts).innerJoin(pieces, eq(pieces.id, platformDrafts.pieceId)).where(eq(platformDrafts.pieceId, pieceId));
+  if (!row || row.version !== version || row.draft.version !== version) throw new StudioError("The draft is out of date. Make it again and approve it.");
+  if (row.draft.status !== "ready") throw new StudioError("The draft failed. Make it again and approve it.");
+  if (!row.draft.approvedAt) throw new StudioError("Approve the draft first.");
+  if (!choice || choice.version !== version) throw new StudioError("Choose how this post goes out first.");
+  if (choice.mode !== "schedule" || !choice.at) throw new StudioError("This post is chosen to go out now. Change the choice to schedule it.");
+  await schedulePost(deps, pieceId, version, choice.at, now);
 }
 
 export type DraftInfo = { kind: "platform" | "studio"; status: "ready" | "failed"; error: string | null; expiresAt: Date | null; previewUrl: string | null; approvedAt: Date | null };

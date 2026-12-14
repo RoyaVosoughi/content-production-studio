@@ -883,6 +883,15 @@ export async function approvePlatformDraftAction(_: ActionState, form: FormData)
   });
 }
 
+/** Publish step 5: the approved draft is scheduled for the time chosen. */
+export async function scheduleDraftAction(_: ActionState, form: FormData) {
+  return perform(async () => {
+    const { scheduleDraft } = await import("@/lib/publish-draft");
+    await scheduleDraft(await content.defaultPublishDeps(), text(form, "pieceId"), versionFrom(form));
+    return STRINGS[uiFrom(form)].publishQueue.scheduledDone;
+  });
+}
+
 /** Publish step 4: the approved draft goes live now. */
 export async function publishDraftNowAction(_: ActionState, form: FormData) {
   return perform(async () => {

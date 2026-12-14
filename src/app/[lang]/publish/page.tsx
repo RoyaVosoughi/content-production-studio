@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
-import { approvePlatformDraftAction, makeDraftAction, publishDraftNowAction, rejectDraftAction } from "@/app/actions";
+import { approvePlatformDraftAction, makeDraftAction, publishDraftNowAction, scheduleDraftAction, rejectDraftAction } from "@/app/actions";
 import { imageOf } from "@/lib/content";
 import { PublishMode } from "@/components/publish-mode";
 import { textDirection } from "@/lib/language";
@@ -181,7 +181,17 @@ export default async function PublishPage({ params }: { params: Promise<{ lang: 
                                 <span className="ms-2 text-xs text-ink-soft">{p.publishNowHint}</span>
                               </ActionForm>
                             )}
-                            {entry.draft.approvedAt && entry.choice?.mode === "schedule" && <p className="mt-3 text-xs text-ink-soft">{p.laterNext}</p>}
+                            {entry.draft.approvedAt && entry.choice?.mode === "schedule" && (
+                              <ActionForm action={scheduleDraftAction} className="mt-3">
+                                <input type="hidden" name="pieceId" value={entry.pieceId} />
+                                <input type="hidden" name="version" value={entry.version} />
+                                <input type="hidden" name="ui" value={lang} />
+                                <SubmitButton pendingLabel={p.schedulingDraft} className="btn-primary">
+                                  {p.scheduleDraft.replace("{time}", scheduleLabel(entry.choice.at!, lang))}
+                                </SubmitButton>
+                                <span className="ms-2 text-xs text-ink-soft">{p.scheduleDraftHint}</span>
+                              </ActionForm>
+                            )}
                             <ActionForm action={rejectDraftAction} className="mt-2">
                               <input type="hidden" name="pieceId" value={entry.pieceId} />
                               <input type="hidden" name="version" value={entry.version} />

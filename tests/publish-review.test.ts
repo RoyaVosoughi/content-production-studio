@@ -3,9 +3,10 @@ import { eq } from "drizzle-orm";
 import { studioDb } from "./fixtures/brand";
 import type { Db } from "@/lib/db/client";
 import { ideas, pieces, pieceVersions, platformDrafts, publications, studioItems } from "@/lib/db/schema";
+import { runDueSchedules } from "@/lib/schedule";
 import type { Platform } from "@/lib/platforms";
 import type { PublishDeps } from "@/lib/content";
-import { approveDraft, currentDraft, makeDraft, publishDraftNow, rejectDraft } from "@/lib/publish-draft";
+import { approveDraft, currentDraft, makeDraft, publishDraftNow, rejectDraft, scheduleDraft } from "@/lib/publish-draft";
 import { chooseMode, publishQueue } from "@/lib/publish-queue";
 import type { Publisher } from "@/lib/publishers/types";
 
@@ -188,5 +189,69 @@ describe("publish step 4: publish now", () => {
     await approveDraft(db, pieceId, 1);
     await db.update(platformDrafts).set({ expiresAt: new Date(Date.now() - 1000) }).where(eq(platformDrafts.pieceId, pieceId));
     await expect(publishDraftNow(deps, pieceId, 1)).rejects.toThrow("expired");
+  });
+});
+
+describe("publish step 5: schedule", () => {
+  const at = () => new Date(Date.now() + 3 * 3600_000);
+  async function scheduled(platform: Platform = "linkedin") {
+    const made = await post(platform);
+    await chooseMode(db, made.pieceId, 1, { mode: "schedule", at: at() });
+    await makeDraft(deps, made.pieceId, 1);
+    await approveDraft(db, made.pieceId, 1);
+    await scheduleDraft(deps, made.pieceId, 1);
+    return made.pieceId;
+  }
+  const afterTheTime = () => new Date(Date.now() + 3 * 3600_000 + 60_000);
+
+  it("needs the approval and a time chosen", async () => {
+    const made = await post("linkedin");
+    await chooseMode(db, made.pieceId, 1, { mode: "schedule", at: at() });
+    await makeDraft(deps, made.pieceId, 1);
+    await expect(scheduleDraft(deps, made.pieceId, 1)).rejects.toThrow("Approve the draft first");
+    const now = await drafted();
+    await approveDraft(db, now.pieceId, 1);
+    await expect(scheduleDraft(deps, now.pieceId, 1)).rejects.toThrow("go out now");
+  });
+
+  it("waits in the queue and sends nothing before its time", async () => {
+    const id = await scheduled();
+    const entry = (await publishQueue(db, "en", 1)).find((e) => e.pieceId === id);
+    expect(entry?.state).toBe("scheduled");
+    await runDueSchedules(deps);
+    expect(releaseDraft).not.toHaveBeenCalled();
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it("releases the approved draft at its time", async () => {
+    const id = await scheduled();
+    await runDueSchedules(deps, afterTheTime());
+    expect(releaseDraft).toHaveBeenCalledWith("urn:li:share:9");
+    expect(publish).not.toHaveBeenCalled();
+    expect((await db.select().from(publications).where(eq(publications.pieceId, id)))[0].status).toBe("posted");
+    expect(await currentDraft(db, id)).toBeNull();
+  });
+
+  it("sends the same approved post again when the platform dropped the draft", async () => {
+    const id = await scheduled();
+    await db.update(platformDrafts).set({ expiresAt: new Date(Date.now() + 1000) }).where(eq(platformDrafts.pieceId, id));
+    await runDueSchedules(deps, afterTheTime());
+    expect(releaseDraft).not.toHaveBeenCalled();
+    expect(publish).toHaveBeenCalledOnce();
+    expect((await db.select().from(publications).where(eq(publications.pieceId, id)))[0].status).toBe("posted");
+  });
+
+  it("keeps the draft when the send fails", async () => {
+    const id = await scheduled();
+    const { PublishRejected } = await import("@/lib/publishers/types");
+    releaseDraft.mockRejectedValueOnce(new PublishRejected("LinkedIn is down."));
+    await runDueSchedules(deps, afterTheTime());
+    expect((await db.select().from(publications).where(eq(publications.pieceId, id)))[0].status).toBe("failed");
+    expect(await db.select().from(platformDrafts).where(eq(platformDrafts.pieceId, id))).toHaveLength(1);
+  });
+
+  it("can't be rejected while scheduled", async () => {
+    const id = await scheduled();
+    await expect(rejectDraft(deps, id, 1)).rejects.toThrow("scheduled");
   });
 });
