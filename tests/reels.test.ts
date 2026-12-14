@@ -571,6 +571,31 @@ describe("sending to publish", () => {
     expect(await stepOf(id)).toBe("done");
   });
 
+  it("only offers flashback lines from the part you kept", async () => {
+    const id = await atBranch();
+    await chooseBranch(deps, id, "existing");
+    await chooseHook(deps.db, id, HOOKS[0].text);
+    await readyClip(id);
+    (deps.writer as unknown as { findMoments: unknown }).findMoments = vi.fn(async () => ({
+      moments: [{ from: 6, to: 11, title: "The price story", hook: "", why: "", score: 9 }],
+    }));
+    await findBestParts(deps, id);
+    await choosePart(deps.db, id, 0);
+    const find = vi.fn(async () => ({
+      moments: [
+        // Inside the kept part (phrases 6 to 11), and one from a part that was cut away.
+        { from: 10, to: 10, title: "Inside", hook: "", why: "", score: 8 },
+        { from: 14, to: 14, title: "Cut away", hook: "", why: "", score: 9 },
+      ],
+    }));
+    (deps.writer as unknown as { findMoments: unknown }).findMoments = find;
+    await findFlashbacks(deps, id);
+    expect((await dataOf(id)).flashbacks.map((line) => line.title)).toEqual(["Inside"]);
+    const asked = (find.mock.calls[0] as unknown as [unknown, { phrases: { number: number }[] }])[1].phrases.map((phrase) => phrase.number);
+    expect(Math.min(...asked)).toBe(6);
+    expect(Math.max(...asked)).toBe(11);
+  });
+
   it("sends an existing video with no script, carrying its clip and the part kept", async () => {
     const id = await atBranch();
     await chooseBranch(deps, id, "existing");
@@ -586,7 +611,7 @@ describe("sending to publish", () => {
     // The best part comes first.
     await choosePart(deps.db, id, 0);
     (deps.writer as unknown as { findMoments: unknown }).findMoments = vi.fn(async () => ({
-      moments: [{ from: 14, to: 14, title: "The result", hook: "", why: "Gripping", score: 9 }],
+      moments: [{ from: 10, to: 10, title: "The result", hook: "", why: "Gripping", score: 9 }],
     }));
     await findFlashbacks(deps, id);
     await chooseFlashback(deps.db, id, 0);
@@ -604,7 +629,7 @@ describe("sending to publish", () => {
     expect(post.current.content.title).toBe("Stop losing orders");
     expect(post.current.content.footage).toBe(clipId);
     expect(post.current.content.window).toEqual({ from: 6, to: 11 });
-    expect(post.current.content.flashback).toEqual({ from: 14, to: 14 });
+    expect(post.current.content.flashback).toEqual({ from: 10, to: 10 });
     // The post's video editor finds the clip, because the idea took the pair id the clip was filed under.
     const [idea] = await deps.db.select().from(ideas).where(eq(ideas.id, ideaId));
     expect(idea.pairId).toBe((await dataOf(id)).pairId);

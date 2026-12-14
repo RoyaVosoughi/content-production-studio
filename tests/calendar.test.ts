@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { calendarPosts, getWeekPlan, loadWeek, saveWeekPlan, scheduleWeek } from "@/lib/calendar";
-import { ideas, pieces, pieceVersions, publications, scheduledPosts } from "@/lib/db/schema";
+import { ideas, pieces, pieceVersions, publications, publishChoices, scheduledPosts } from "@/lib/db/schema";
 import type { Db } from "@/lib/db/client";
 import type { Publisher } from "@/lib/publishers/types";
 import { PLATFORMS, type Platform } from "@/lib/platforms";
@@ -131,7 +131,7 @@ describe("the calendar", () => {
     expect(fixed.map((item) => [item.title, item.url ?? null]).sort()).toEqual([["Live", "https://example.com/live"], ["Reel live", null]]);
   });
 
-  it("schedules the week's suggestions and names the ones that can't go out", async () => {
+  it("chooses the week's suggested times and names the ones that can't go out", async () => {
     const db = await studioDb();
     await saveWeekPlan(db, everyDay(["telegram"]));
     await post(db, "Good", "telegram");
@@ -139,8 +139,9 @@ describe("the calendar", () => {
     const result = await scheduleWeek({ db, publishers }, "en", 1, 0, MONDAY);
     expect(result.scheduled).toBe(1);
     expect(result.problems[0]).toContain("Too long");
-    const week = await loadWeek(db, "en", 1, 0, MONDAY);
-    expect(week.days.flatMap((day) => day.slots).filter((slot) => slot.kind === "fixed")).toHaveLength(1);
+    // Only the time is chosen; the post is scheduled later, after its draft is approved on the Publish page.
+    expect(await db.select().from(publishChoices)).toHaveLength(1);
+    expect(await db.select().from(scheduledPosts)).toHaveLength(0);
   });
 
   it("plans later weeks after the earlier ones have taken their share", async () => {

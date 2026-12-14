@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { cancelScheduleAction, saveWeekPlanAction, scheduleWeekAction, schedulePostAction } from "@/app/actions";
+import { cancelScheduleAction, chooseTimeAction, saveWeekPlanAction, scheduleWeekAction, schedulePostAction } from "@/app/actions";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { loadWeek } from "@/lib/calendar";
 import type { Strings } from "@/lib/i18n";
@@ -21,9 +21,10 @@ function dateLabel(date: Date, ui: UiLanguage) {
 }
 
 /** A date-and-time box with one button, to schedule or move a post. */
-function TimeForm({ pieceId, version, at, label, t }: { pieceId: string; version: number; at: Date; label: string; t: Strings }) {
+function TimeForm({ pieceId, version, at, label, t, choose = false, ui }: { pieceId: string; version: number; at: Date; label: string; t: Strings; choose?: boolean; ui?: UiLanguage }) {
   return (
-    <ActionForm action={schedulePostAction} className="flex flex-wrap items-center gap-2">
+    <ActionForm action={choose ? chooseTimeAction : schedulePostAction} className="flex flex-wrap items-center gap-2">
+      {choose && <input type="hidden" name="ui" value={ui} />}
       <input type="hidden" name="pieceId" value={pieceId} />
       <input type="hidden" name="version" value={version} />
       <input type="datetime-local" name="at" defaultValue={localTimeValue(at)} aria-label={t.calendar.time} className="field w-auto py-1 text-sm" dir="ltr" />
@@ -67,7 +68,7 @@ function SlotCard({ slot, ui, t }: { slot: Slot; ui: UiLanguage; t: Strings }) {
         {head(c.suggested, "bg-cobalt/20 text-periwinkle")}
         {title}
         <div className="mt-2">
-          <TimeForm pieceId={post.pieceId} version={slot.post.version} at={slot.at} label={c.schedule} t={t} />
+          <TimeForm pieceId={post.pieceId} version={slot.post.version} at={slot.at} label={c.chooseTime} t={t} choose ui={ui} />
         </div>
       </div>
     );
@@ -142,7 +143,7 @@ export default async function CalendarPage({
   const nextUnplaced = (post: ReadyPost) => {
     const [hour, minute] = plan.time.split(":").map(Number);
     const at = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1, hour, minute);
-    return <TimeForm pieceId={post.pieceId} version={post.version} at={at} label={c.schedule} t={t} />;
+    return <TimeForm pieceId={post.pieceId} version={post.version} at={at} label={c.chooseTime} t={t} choose ui={lang} />;
   };
 
   return (

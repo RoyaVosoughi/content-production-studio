@@ -10,7 +10,6 @@ import {
   uploadPhotoAction,
   publishPieceAction,
   cancelScheduleAction,
-  schedulePostAction,
   restorePieceAction,
   rewritePieceAction,
   savePieceAction,
@@ -223,19 +222,15 @@ export function PieceEditor({
                 </Notice>
               )}
 
-              <ActionForm action={publishPieceAction}>
-                {hidden}
-                <SubmitButton
-                  pendingLabel={t.posting}
-                  className="btn-primary"
-                  disabled={dirty || !piece.connected || placeholder || problem !== null}
-                >
-                  {piece.state === "failed" ? t.postTryAgain : name(t.approvePost, platform, language)}
-                </SubmitButton>
-              </ActionForm>
-              {piece.connected && (
-                <ScheduleBox piece={piece} hidden={hidden} blocked={dirty || placeholder || problem !== null} t={t} />
+              {piece.state !== "posted" && piece.state !== "sending" && piece.state !== "unknown" && (
+                <div className="space-y-2 rounded-lg bg-canvas p-3 text-sm" data-go-publish>
+                  <p>{t.goPublishHint}</p>
+                  <Link href={`/${language}/publish`} className="btn btn-primary inline-block">
+                    {piece.state === "failed" ? t.goPublishAgain : t.goPublish}
+                  </Link>
+                </div>
               )}
+              {piece.connected && <ScheduleBox piece={piece} t={t} />}
             </>
           )}
 
@@ -317,7 +312,7 @@ export function PieceTools({
 }
 
 /** Approving this version to go out at a set time, or what happened to an earlier set time. */
-function ScheduleBox({ piece, hidden, blocked, t }: { piece: EditorPiece; hidden: React.ReactNode; blocked: boolean; t: Strings }) {
+function ScheduleBox({ piece, t }: { piece: EditorPiece; t: Strings }) {
   const schedule = piece.schedule;
   const active = schedule && (schedule.status === "waiting" || schedule.status === "sending") && schedule.version === piece.version;
   const cancel = (label: string) => (
@@ -353,22 +348,6 @@ function ScheduleBox({ piece, hidden, blocked, t }: { piece: EditorPiece; hidden
           {cancel(t.scheduleDismiss)}
         </div>
       )}
-      <details data-post-later open={schedule !== null && !changed ? true : undefined}>
-        <summary className="cursor-pointer text-sm font-medium text-cobalt">{t.postLater}</summary>
-        <ActionForm action={schedulePostAction} className="mt-2 space-y-2">
-          {hidden}
-          <p className="text-sm text-ink-soft">{t.scheduleHint}</p>
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
-            <label className="block">
-              <span className="label mb-1 block">{t.scheduleAt}</span>
-              <input type="datetime-local" name="at" required dir="ltr" defaultValue={schedule?.value ?? ""} className="field" />
-            </label>
-            <SubmitButton pendingLabel={t.scheduling} disabled={blocked}>
-              {t.scheduleButton}
-            </SubmitButton>
-          </div>
-        </ActionForm>
-      </details>
     </div>
   );
 }

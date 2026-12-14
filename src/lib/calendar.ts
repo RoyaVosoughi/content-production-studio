@@ -5,8 +5,8 @@ import { ideas, pieces, publications, scheduledPosts, teamSettings, type WeekPla
 import { StudioError } from "./errors";
 import { isPlatform, TEXT_PLATFORMS, type Platform } from "./platforms";
 import { cleanWeekPlan, planWeek, weekStart, type FixedPost, type ReadyPost } from "./plan-week";
-import { schedulePost } from "./schedule";
-import type { PublishDeps } from "./content";
+import { chooseMode } from "./publish-queue";
+import { checkPostable, type PublishDeps } from "./content";
 
 export async function getWeekPlan(db: Db): Promise<WeekPlan> {
   return cleanWeekPlan((await getTeamSettings(db)).weekPlan);
@@ -87,7 +87,7 @@ async function plannedBefore(
 }
 
 /**
- * Schedules every suggestion in the week as it stands. Each goes through the usual checks; a post
+ * Chooses the suggested time for every suggestion in the week as it stands. Each goes through the usual checks; a post
  * that can't be scheduled is skipped and named, so one problem doesn't hold up the rest.
  */
 export async function scheduleWeek(
@@ -104,7 +104,10 @@ export async function scheduleWeek(
     for (const slot of day.slots) {
       if (slot.kind !== "suggested") continue;
       try {
-        await schedulePost(deps, slot.post.pieceId, slot.post.version, slot.at, now);
+        // The same checks as posting, then the time is only chosen. The draft, its approval and the
+        // scheduling itself happen on the Publish page, so nothing goes out unchecked.
+        await checkPostable(deps, slot.post.pieceId, slot.post.version);
+        await chooseMode(deps.db, slot.post.pieceId, slot.post.version, { mode: "schedule", at: slot.at }, now);
         scheduled++;
       } catch (error) {
         if (!(error instanceof StudioError)) throw error;

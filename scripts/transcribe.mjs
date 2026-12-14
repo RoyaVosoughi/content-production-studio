@@ -40,7 +40,8 @@ const asr = await pipeline("automatic-speech-recognition", MODEL, {
     const all = [...files.values()];
     const loaded = all.reduce((sum, file) => sum + file.loaded, 0);
     const total = all.reduce((sum, file) => sum + file.total, 0);
-    say({ type: "download", progress: total ? loaded / total : 0 });
+    // A model that is already on this computer is reported as fully loaded, which is not a download.
+    if (total && loaded < total) say({ type: "download", progress: loaded / total });
   },
 });
 

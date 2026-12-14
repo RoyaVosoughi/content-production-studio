@@ -586,11 +586,17 @@ export async function findFlashbacks({ db, writer }: StudioDeps, id: string) {
   if (!clip) throw new StudioError("Wait until your clip is read, then look for a flashback line.");
   const proposal = await writer.findMoments(await writingContext(db, item.language as Language), {
     title: data.hook ?? item.topic,
-    phrases: clip.phrases.map((phrase, number) => ({ number, start: phrase.start, end: phrase.end, text: phrase.text })),
+    // A line from a part you cut away would play first and then never appear in the video, so with a kept
+    // part chosen, only its phrases are offered. Numbers stay those of the whole clip.
+    phrases: clip.phrases
+      .map((phrase, number) => ({ number, start: phrase.start, end: phrase.end, text: phrase.text }))
+      .filter(({ number }) => !data.part || (number >= data.part.from && number <= data.part.to)),
     duration: clip.duration,
     flashback: true,
   });
-  const flashbacks = cleanMoments(proposal.moments, clip.phrases, FLASHBACK_MOMENT);
+  const flashbacks = cleanMoments(proposal.moments, clip.phrases, FLASHBACK_MOMENT).filter(
+    (line) => !data.part || (line.from >= data.part.from && line.to <= data.part.to),
+  );
   if (flashbacks.length === 0) throw new StudioError("The editor didn't find a line that works as a hook. Try again, or go without one.");
   await save(db, id, { ...data, flashbacks, flashback: null, flashbackDone: false });
 }

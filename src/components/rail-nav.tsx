@@ -15,9 +15,9 @@ function switchHref(ui: UiLanguage, back: string) {
   return `/api/switch?${new URLSearchParams({ ui, back })}`;
 }
 
-export type SectionId = "ideas" | "scout" | "team" | "results" | "connections" | "setup" | "guide" | "calendar" | "video" | "templates" | "publish";
+export type SectionId = "ideas" | "scout" | "team" | "results" | "connections" | "setup" | "guide" | "calendar" | "video" | "templates" | "publish" | "evaluation";
 
-const OTHER_SECTIONS: SectionId[] = ["scout", "templates", "video", "team", "results", "connections", "setup", "guide", "calendar", "publish"];
+const OTHER_SECTIONS: SectionId[] = ["scout", "templates", "video", "team", "results", "connections", "setup", "guide", "calendar", "publish", "evaluation"];
 
 /** Which section a path belongs to, and whether it is that section's top page. */
 export function sectionOf(pathname: string, language: UiLanguage): { id: SectionId; top: boolean } {
@@ -37,6 +37,7 @@ function sections(language: UiLanguage, t: Strings, ready: boolean) {
     { id: "video", href: `/${language}/video`, label: t.videoStudio.nav },
     { id: "publish", href: `/${language}/publish`, label: t.navPublish },
     { id: "calendar", href: `/${language}/calendar`, label: t.navCalendar },
+    { id: "evaluation", href: `/${language}/evaluation`, label: t.navEvaluation },
     { id: "team", href: `/${language}/team`, label: t.navTeam },
     { id: "results", href: `/${language}/results`, label: t.navResults },
     { id: "connections", href: `/${language}/connections`, label: t.navConnections },

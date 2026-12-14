@@ -935,6 +935,17 @@ export async function saveModelChoicesAction(_: ActionState, form: FormData) {
 }
 
 /** Schedules every suggestion in the week on screen. */
+/** The calendar's "use this time": the time is chosen for the post, which is then checked and approved on the Publish page. */
+export async function chooseTimeAction(_: ActionState, form: FormData) {
+  return perform(async () => {
+    const { chooseMode } = await import("@/lib/publish-queue");
+    const { parseLocalTime } = await import("@/lib/schedule");
+    await content.checkPostable(await content.defaultPublishDeps(), text(form, "pieceId"), versionFrom(form));
+    await chooseMode(await getDb(), text(form, "pieceId"), versionFrom(form), { mode: "schedule", at: parseLocalTime(text(form, "at")) });
+    return STRINGS[uiFrom(form)].calendar.timeChosen;
+  });
+}
+
 export async function scheduleWeekAction(_: ActionState, form: FormData) {
   let problems: string[] = [];
   const state = await perform(async () => {
