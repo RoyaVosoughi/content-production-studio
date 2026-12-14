@@ -154,11 +154,11 @@ export default async function EvaluationPage({ params, searchParams }: { params:
           <p className="mt-3 text-ink-soft">{e.perPostNone}</p>
         ) : (
           <div className="mt-3 overflow-x-auto rounded-xl border border-mist">
-            <table className="w-full text-sm">
+            <table className="w-full text-xs md:text-sm">
               <thead className="bg-canvas text-start text-ink-soft">
                 <tr>
                   {[e.colPost, e.colWhen, e.colViews, e.colLikes, e.colComments, e.colShares, e.colSaves, e.colFollows, e.colStanding].map((label) => (
-                    <th key={label} className="px-3 py-2 text-start font-medium">
+                    <th key={label} className="px-2 py-2 text-start font-medium">
                       {label}
                     </th>
                   ))}
@@ -167,32 +167,34 @@ export default async function EvaluationPage({ params, searchParams }: { params:
               <tbody>
                 {stats.posts.map((row) => (
                   <tr key={row.pieceId} className="border-t border-mist align-top" data-post={row.pieceId}>
-                    <td className="px-3 py-2" dir={textDirection(row.language)}>
+                    <td className="w-56 max-w-56 px-2 py-2" dir={textDirection(row.language)}>
                       <span className="block text-xs text-ink-soft">{platformLabel(row.platform, lang)}</span>
                       {row.url ? (
-                        <a href={row.url} target="_blank" rel="noreferrer" className="hover:text-cobalt">
+                        <a href={row.url} target="_blank" rel="noreferrer" className="line-clamp-2 hover:text-cobalt">
                           <bdi>{row.opening}</bdi>
                         </a>
                       ) : (
-                        <bdi>{row.opening}</bdi>
+                        <span className="line-clamp-2">
+                          <bdi>{row.opening}</bdi>
+                        </span>
                       )}
                     </td>
-                    <td className="whitespace-nowrap px-3 py-2">{row.postedAt ? when.format(row.postedAt) : "–"}</td>
+                    <td className="whitespace-nowrap px-2 py-2">{row.postedAt ? when.format(row.postedAt) : "–"}</td>
                     {row.numbers ? (
                       <>
-                        <td className="px-3 py-2">{metric(row.numbers.views)}</td>
-                        <td className="px-3 py-2">{metric(row.numbers.likes)}</td>
-                        <td className="px-3 py-2">{metric(row.numbers.comments)}</td>
-                        <td className="px-3 py-2">{metric(row.numbers.shares)}</td>
-                        <td className="px-3 py-2">{metric(row.numbers.saves)}</td>
-                        <td className="px-3 py-2">{metric(row.numbers.follows)}</td>
+                        <td className="px-2 py-2">{metric(row.numbers.views)}</td>
+                        <td className="px-2 py-2">{metric(row.numbers.likes)}</td>
+                        <td className="px-2 py-2">{metric(row.numbers.comments)}</td>
+                        <td className="px-2 py-2">{metric(row.numbers.shares)}</td>
+                        <td className="px-2 py-2">{metric(row.numbers.saves)}</td>
+                        <td className="px-2 py-2">{metric(row.numbers.follows)}</td>
                       </>
                     ) : (
-                      <td colSpan={6} className="px-3 py-2 text-ink-soft">
+                      <td colSpan={6} className="px-2 py-2 text-ink-soft">
                         {e.noNumbers}
                       </td>
                     )}
-                    <td className="px-3 py-2">{row.standing && <StandingBadge standing={row.standing} score={row.score} language={lang} t={t} />}</td>
+                    <td className="whitespace-nowrap px-2 py-2">{row.standing && <StandingBadge standing={row.standing} score={row.score} language={lang} t={t} />}</td>
                   </tr>
                 ))}
               </tbody>
