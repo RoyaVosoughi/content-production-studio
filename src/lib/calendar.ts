@@ -1,4 +1,4 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { getTeamSettings } from "./agents/team";
 import type { Db } from "./db/client";
 import { ideas, pieces, publications, scheduledPosts, teamSettings, type WeekPlan } from "./db/schema";
@@ -28,16 +28,19 @@ export async function calendarPosts(db: Db, language: string): Promise<{ ready: 
     .innerJoin(ideas, eq(ideas.id, pieces.ideaId))
     .leftJoin(publications, eq(publications.pieceId, pieces.id))
     .leftJoin(scheduledPosts, eq(scheduledPosts.pieceId, pieces.id))
-    .where(and(eq(ideas.language, language), inArray(pieces.platform, [...TEXT_PLATFORMS])));
+    .where(eq(ideas.language, language));
   const ready: ReadyPost[] = [];
   const fixed: FixedPost[] = [];
   for (const { piece, idea, publication, schedule } of rows) {
     if (!isPlatform(piece.platform)) continue;
+    const text = (TEXT_PLATFORMS as readonly string[]).includes(piece.platform);
     const base = { pieceId: piece.id, ideaId: idea.id, platform: piece.platform as Platform, idea: idea.pairId, title: idea.title };
     if (publication && publication.status !== "failed") {
-      if (publication.status === "posted") fixed.push({ ...base, at: publication.postedAt ?? publication.updatedAt, state: "posted" });
+      if (publication.status === "posted") fixed.push({ ...base, at: publication.postedAt ?? publication.updatedAt, state: "posted", url: publication.url });
       continue;
     }
+    // Videos are posted by hand, so they appear only once they are live; they are never planned or scheduled here.
+    if (!text) continue;
     if (schedule && !OPEN_SCHEDULES.includes(schedule.status)) {
       fixed.push({ ...base, version: schedule.version, at: schedule.at, state: "scheduled" });
       continue;

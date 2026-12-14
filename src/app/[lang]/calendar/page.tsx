@@ -74,9 +74,23 @@ function SlotCard({ slot, ui, t }: { slot: Slot; ui: UiLanguage; t: Strings }) {
   }
   const fixed = slot.post;
   return (
-    <div className="rounded-lg bg-canvas p-3" data-slot={fixed.state}>
-      {head(fixed.state === "posted" ? c.live : `${c.scheduled} · ${scheduleLabel(fixed.at, ui)}`, fixed.state === "posted" ? "bg-mist text-ink" : "bg-amber/20 text-amber-deep")}
+    <div className={`rounded-lg border-s-4 bg-canvas p-3 ${fixed.state === "posted" ? "border-leaf" : "border-sky"}`} data-slot={fixed.state}>
+      {head(fixed.state === "posted" ? `${c.live} · ${scheduleLabel(fixed.at, ui)}` : `${c.scheduled} · ${scheduleLabel(fixed.at, ui)}`, fixed.state === "posted" ? "bg-leaf/20 text-leaf" : "bg-sky/20 text-sky")}
       {title}
+      {fixed.state === "posted" && (
+        <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+          {fixed.url ? (
+            <a href={fixed.url} target="_blank" rel="noreferrer" className="text-cobalt underline underline-offset-2" data-post-link>
+              {c.viewPost}
+            </a>
+          ) : (
+            <span className="text-ink-soft">{c.noLink}</span>
+          )}
+          <Link href={`/${ui}/results`} className="text-cobalt underline underline-offset-2">
+            {c.seeNumbers}
+          </Link>
+        </p>
+      )}
       {fixed.state === "scheduled" && fixed.version && (
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <TimeForm pieceId={fixed.pieceId} version={fixed.version} at={fixed.at} label={c.move} t={t} />
@@ -173,7 +187,8 @@ export default async function CalendarPage({
         <ul className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-xs text-ink-soft">
           {(
             [
-              ["bg-amber/20 text-amber-deep", c.legendScheduled, c.legendScheduledMeaning],
+              ["bg-sky/20 text-sky", c.legendScheduled, c.legendScheduledMeaning],
+              ["bg-leaf/20 text-leaf", c.legendLive, c.legendLiveMeaning],
               ["bg-cobalt/20 text-periwinkle", c.legendSuggested, c.legendSuggestedMeaning],
               ["border border-dashed border-mist text-ink-soft", c.legendEmpty, c.legendEmptyMeaning],
             ] as const

@@ -39,7 +39,7 @@ export function weekStart(date: Date, firstDay: number): Date {
 /** A post ready to go out: written, not live and not scheduled. */
 export type ReadyPost = { pieceId: string; ideaId: string; version: number; platform: Platform; idea: string; title: string; createdAt: Date };
 /** A post already on the calendar: scheduled, or live. */
-export type FixedPost = { pieceId: string; ideaId: string; version?: number; platform: Platform; idea: string; title: string; at: Date; state: "scheduled" | "posted" };
+export type FixedPost = { pieceId: string; ideaId: string; version?: number; platform: Platform; idea: string; title: string; at: Date; state: "scheduled" | "posted"; /** The live post's link, when the platform gave one. */ url?: string | null };
 
 export type Slot =
   | { kind: "fixed"; platform: Platform; post: FixedPost }

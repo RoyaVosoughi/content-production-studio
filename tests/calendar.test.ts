@@ -117,6 +117,20 @@ describe("the calendar", () => {
     expect(fixed.map((item) => [item.title, item.state]).sort()).toEqual([["Live", "posted"], ["Waiting", "scheduled"]]);
   });
 
+  it("logs live posts with their link, including videos posted by hand, but never plans a video", async () => {
+    const db = await studioDb();
+    const live = await post(db, "Live", "linkedin");
+    const video = await post(db, "Reel live", "reel");
+    await post(db, "Reel not live", "reel");
+    await db.insert(publications).values([
+      { pieceId: live.id, version: 1, status: "posted", postedAt: MONDAY, url: "https://example.com/live" },
+      { pieceId: video.id, version: 1, status: "posted", postedAt: MONDAY, url: null },
+    ]);
+    const { ready, fixed } = await calendarPosts(db, "en");
+    expect(ready).toHaveLength(0);
+    expect(fixed.map((item) => [item.title, item.url ?? null]).sort()).toEqual([["Live", "https://example.com/live"], ["Reel live", null]]);
+  });
+
   it("schedules the week's suggestions and names the ones that can't go out", async () => {
     const db = await studioDb();
     await saveWeekPlan(db, everyDay(["telegram"]));
