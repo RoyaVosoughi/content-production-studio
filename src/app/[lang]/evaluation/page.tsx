@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
-import { evaluatePeriodAction } from "@/app/actions";
+import { approveEvaluationAction, evaluatePeriodAction, reopenEvaluationAction, saveEvaluationEditAction } from "@/app/actions";
 import { currentEvaluation } from "@/lib/evaluation";
 import { StandingBadge } from "@/components/results-parts";
 import { formatNumber } from "@/components/team-parts";
@@ -214,7 +214,7 @@ export default async function EvaluationPage({ params, searchParams }: { params:
 
         {plan && (
           <div className="mt-5" data-plan-status={plan.status}>
-            <p className="mb-3 inline-block rounded-full bg-mist px-2.5 py-0.5 text-xs font-semibold text-ink-soft">{e.planDraft}</p>
+            <p className={`mb-3 inline-block rounded-full px-2.5 py-0.5 text-xs font-semibold ${plan.status === "approved" ? "bg-leaf/20 text-leaf" : "bg-mist text-ink-soft"}`}>{plan.status === "approved" ? e.planApproved : e.planDraft}</p>
             <div className="grid gap-4 md:grid-cols-3">
               {(
                 [
@@ -243,10 +243,52 @@ export default async function EvaluationPage({ params, searchParams }: { params:
                 {plan.content.why}
               </p>
             )}
+            {plan.status === "approved" ? (
+              <ActionForm action={reopenEvaluationAction} className="mt-4 flex flex-wrap items-center gap-3">
+                <input type="hidden" name="id" value={plan.id} />
+                <p className="text-sm text-leaf">{e.planApprovedNote}</p>
+                <SubmitButton pendingLabel={e.planReopening}>{e.planReopen}</SubmitButton>
+              </ActionForm>
+            ) : (
+              <div className="mt-4 space-y-3">
+                <ActionForm action={approveEvaluationAction} className="inline-block">
+                  <input type="hidden" name="id" value={plan.id} />
+                  <input type="hidden" name="version" value={plan.version} />
+                  <SubmitButton pendingLabel={e.planApproving} className="btn-primary">
+                    {e.planApprove}
+                  </SubmitButton>
+                </ActionForm>
+                <details className="rounded-lg border border-mist p-3" data-plan-edit>
+                  <summary className="cursor-pointer text-sm font-medium">{e.planEdit}</summary>
+                  <ActionForm action={saveEvaluationEditAction} className="mt-3 space-y-3">
+                    <input type="hidden" name="id" value={plan.id} />
+                    <input type="hidden" name="version" value={plan.version} />
+                    <p className="text-xs text-ink-soft">{e.planEditHint}</p>
+                    {(
+                      [
+                        ["good", e.planGood, plan.content.good.join("\n")],
+                        ["weak", e.planWeak, plan.content.weak.join("\n")],
+                        ["focus", e.planFocus, plan.content.focus.join("\n")],
+                      ] as const
+                    ).map(([name, label, value]) => (
+                      <label key={name} className="block text-sm font-medium">
+                        {label}
+                        <textarea name={name} rows={4} defaultValue={value} className="field mt-1 block w-full" />
+                      </label>
+                    ))}
+                    <label className="block text-sm font-medium">
+                      {e.planWhy}
+                      <textarea name="why" rows={3} defaultValue={plan.content.why} className="field mt-1 block w-full" />
+                    </label>
+                    <SubmitButton pendingLabel={e.planSaving}>{e.planSave}</SubmitButton>
+                  </ActionForm>
+                </details>
+              </div>
+            )}
           </div>
         )}
 
-        {stats.published === 0 ? (
+        {plan?.status === "approved" ? null : stats.published === 0 ? (
           <p className="mt-4 text-sm text-ink-soft">{e.planEmptyPeriod}</p>
         ) : (
           <ActionForm action={evaluatePeriodAction} className="mt-5 space-y-3">

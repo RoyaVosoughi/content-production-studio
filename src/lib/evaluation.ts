@@ -1,4 +1,4 @@
-import { and, desc, eq, lt } from "drizzle-orm";
+import { and, desc, eq, lt, sql } from "drizzle-orm";
 import { recordOwnerFeedback } from "./agents/team";
 import type { Evaluation } from "./ai/types";
 import type { Db } from "./db/client";
@@ -135,5 +135,69 @@ export async function evaluatePeriod({ db, writer }: Pick<StudioDeps, "db" | "wr
     subject: existing.id,
     detail: `{OWNER} asked for a new evaluation of a period: ${feedback}`,
   });
+  return row;
+}
+
+async function requireDraft(db: Db, id: string, version: number): Promise<StoredEvaluation> {
+  const [row] = await db.select().from(evaluations).where(eq(evaluations.id, id));
+  if (!row) throw new StudioError("This evaluation no longer exists.");
+  if (row.status === "approved") throw new StudioError("This plan is already approved. Reopen it to change it.");
+  if (row.version !== version) throw new StudioError("This evaluation changed since you opened it. Reload the page.");
+  return row;
+}
+
+/** Your own wording for the plan's points, one per line. The scout learns from the change. */
+export async function saveEvaluationEdit(
+  db: Db,
+  id: string,
+  version: number,
+  edit: { good: string[]; weak: string[]; focus: string[]; why: string },
+): Promise<StoredEvaluation> {
+  const row = await requireDraft(db, id, version);
+  const content = cleanEvaluation(edit);
+  if (!content.good.length && !content.weak.length && !content.focus.length) throw new StudioError("Write at least one point.");
+  const [saved] = await db
+    .update(evaluations)
+    .set({ content, previous: row.content, version: row.version + 1, updatedAt: new Date() })
+    .where(and(eq(evaluations.id, id), eq(evaluations.version, version), eq(evaluations.status, "draft")))
+    .returning();
+  if (!saved) throw new StudioError("This evaluation changed since you opened it. Reload the page.");
+  await recordOwnerFeedback(db, {
+    agent: "scout",
+    language: row.language as Language,
+    kind: "edit",
+    subject: id,
+    detail: `{OWNER} rewrote the action plan by hand. It said: ${JSON.stringify(row.content)}. They made it: ${JSON.stringify(content)}.`,
+  });
+  return saved;
+}
+
+/** Approves the plan exactly as you see it. Only an approved plan is used by the scout and by later evaluations. */
+export async function approveEvaluation(db: Db, id: string, version: number): Promise<StoredEvaluation> {
+  const row = await requireDraft(db, id, version);
+  const [approved] = await db
+    .update(evaluations)
+    .set({ status: "approved", approvedAt: new Date(), version: row.version + 1, updatedAt: new Date() })
+    .where(and(eq(evaluations.id, id), eq(evaluations.version, version), eq(evaluations.status, "draft")))
+    .returning();
+  if (!approved) throw new StudioError("This evaluation changed since you opened it. Reload the page.");
+  await recordOwnerFeedback(db, {
+    agent: "scout",
+    language: row.language as Language,
+    kind: "approved",
+    subject: id,
+    detail: "{OWNER} approved the action plan for the next period.",
+  });
+  return approved;
+}
+
+/** Takes an approved plan back to a draft, so a mistake can be put right. */
+export async function reopenEvaluation(db: Db, id: string): Promise<StoredEvaluation> {
+  const [row] = await db
+    .update(evaluations)
+    .set({ status: "draft", approvedAt: null, version: sql`${evaluations.version} + 1`, updatedAt: new Date() })
+    .where(and(eq(evaluations.id, id), eq(evaluations.status, "approved")))
+    .returning();
+  if (!row) throw new StudioError("This plan is not approved.");
   return row;
 }

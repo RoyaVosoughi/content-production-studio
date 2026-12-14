@@ -220,6 +220,29 @@ export async function evaluatePeriodAction(_: ActionState, form: FormData) {
   });
 }
 
+export async function saveEvaluationEditAction(_: ActionState, form: FormData) {
+  return perform(async () => {
+    await evaluation.saveEvaluationEdit(await getDb(), text(form, "id"), Number(text(form, "version")) || 0, {
+      good: lines(form, "good"),
+      weak: lines(form, "weak"),
+      focus: lines(form, "focus"),
+      why: text(form, "why"),
+    });
+  });
+}
+
+export async function approveEvaluationAction(_: ActionState, form: FormData) {
+  return perform(async () => {
+    await evaluation.approveEvaluation(await getDb(), text(form, "id"), Number(text(form, "version")) || 0);
+  });
+}
+
+export async function reopenEvaluationAction(_: ActionState, form: FormData) {
+  return perform(async () => {
+    await evaluation.reopenEvaluation(await getDb(), text(form, "id"));
+  });
+}
+
 export async function saveNewsEditAction(_: ActionState, form: FormData) {
   return perform(async () => {
     await news.saveNewsEdit(await getDb(), text(form, "newsId"), { summary: text(form, "summary"), angle: text(form, "angle") });

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Evaluation, WritingModel } from "@/lib/ai/types";
 import type { Db } from "@/lib/db/client";
 import { evaluations, ideas, pieces, pieceVersions, postResults, publications } from "@/lib/db/schema";
-import { currentEvaluation, dashboardBrief, earlierPlans, evaluatePeriod } from "@/lib/evaluation";
+import { approveEvaluation, currentEvaluation, dashboardBrief, earlierPlans, evaluatePeriod, reopenEvaluation, saveEvaluationEdit } from "@/lib/evaluation";
 import { collectStats, periodFor, recordFollowers } from "@/lib/evaluation-stats";
 import type { Platform } from "@/lib/platforms";
 import { StudioError } from "@/lib/errors";
@@ -114,5 +114,49 @@ describe("evaluating a period", () => {
     expect(plans).toHaveLength(1);
     expect(plans[0]).toContain("Work more on: Old focus");
     expect(await earlierPlans(db, "fa", new Date())).toEqual([]);
+  });
+});
+
+describe("approving the plan", () => {
+  async function draft() {
+    await live("telegram", daysAgo(1), 120);
+    return evaluatePeriod({ db, writer: writer() }, periodFor("week"), "en");
+  }
+
+  it("keeps your own wording and counts it as a new version", async () => {
+    const row = await draft();
+    const saved = await saveEvaluationEdit(db, row.id, row.version, { good: [" Mine "], weak: [], focus: ["Do more reels", "Do more reels  "], why: "" });
+    expect(saved.content).toEqual({ good: ["Mine"], weak: [], focus: ["Do more reels", "Do more reels"], why: "" });
+    expect(saved.version).toBe(row.version + 1);
+    expect(saved.previous).toEqual(row.content);
+    await expect(saveEvaluationEdit(db, row.id, saved.version, { good: [], weak: [], focus: [], why: "x" })).rejects.toThrow(/at least one/);
+  });
+
+  it("refuses a change made from an out-of-date page", async () => {
+    const row = await draft();
+    await saveEvaluationEdit(db, row.id, row.version, { good: ["A"], weak: [], focus: [], why: "" });
+    await expect(approveEvaluation(db, row.id, row.version)).rejects.toThrow(/changed since/);
+    await expect(saveEvaluationEdit(db, row.id, row.version, { good: ["B"], weak: [], focus: [], why: "" })).rejects.toThrow(/changed since/);
+  });
+
+  it("approves exactly the version you saw, then locks it", async () => {
+    const row = await draft();
+    const approved = await approveEvaluation(db, row.id, row.version);
+    expect(approved.status).toBe("approved");
+    expect(approved.approvedAt).not.toBeNull();
+    await expect(approveEvaluation(db, row.id, approved.version)).rejects.toThrow(/already approved/);
+    await expect(saveEvaluationEdit(db, row.id, approved.version, { good: ["A"], weak: [], focus: [], why: "" })).rejects.toThrow(/already approved/);
+  });
+
+  it("an approved plan is read by the next period's evaluation, and can be reopened", async () => {
+    const row = await draft();
+    await db.update(evaluations).set({ periodFrom: daysAgo(40), periodTo: daysAgo(33) });
+    await approveEvaluation(db, row.id, row.version);
+    expect(await earlierPlans(db, "en", new Date())).toHaveLength(1);
+    const reopened = await reopenEvaluation(db, row.id);
+    expect(reopened.status).toBe("draft");
+    expect(reopened.approvedAt).toBeNull();
+    expect(await earlierPlans(db, "en", new Date())).toHaveLength(0);
+    await expect(reopenEvaluation(db, row.id)).rejects.toThrow(/not approved/);
   });
 });
