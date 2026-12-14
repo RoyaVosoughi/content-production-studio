@@ -3,7 +3,7 @@ import { ActionForm, SubmitButton } from "@/components/action-form";
 import { makeDraftAction } from "@/app/actions";
 import { PublishMode } from "@/components/publish-mode";
 import { textDirection } from "@/lib/language";
-import { platformLabel } from "@/lib/platforms";
+import { isVideoPlatform, platformLabel } from "@/lib/platforms";
 import { isGoal } from "@/lib/pipeline-steps";
 import { publishQueue, TRIAL_PLATFORMS, type QueueEntry } from "@/lib/publish-queue";
 import { localTimeValue } from "@/lib/schedule";
@@ -23,7 +23,7 @@ export default async function PublishPage({ params }: { params: Promise<{ lang: 
   const queue = await publishQueue(db, view, lang === "fa" ? 6 : 1);
 
   const stateNote = (entry: QueueEntry) => {
-    if (entry.state === "scheduled") return p.stateScheduled.replace("{time}", scheduleLabel(entry.choice?.at ?? entry.suggestedAt, lang));
+    if (entry.state === "scheduled") return p.stateScheduled.replace("{time}", scheduleLabel(entry.scheduledAt ?? entry.suggestedAt, lang));
     if (entry.state === "sending") return p.stateSending;
     if (entry.state === "failed") return p.stateFailed;
     if (entry.state === "unknown") return p.stateUnknown;
@@ -46,7 +46,8 @@ export default async function PublishPage({ params }: { params: Promise<{ lang: 
         <ul className="mt-8 space-y-4" data-publish-queue>
           {queue.map((entry) => {
             const note = stateNote(entry);
-            const locked = entry.state === "sending" || entry.state === "unknown";
+            const locked = entry.state === "sending" || entry.state === "unknown" || entry.state === "scheduled";
+            const byHand = isVideoPlatform(entry.platform);
             const chosen = entry.choice;
             return (
               <li key={entry.pieceId} className="rounded-xl border border-mist p-4 md:p-5" data-piece={entry.pieceId}>
@@ -74,12 +75,21 @@ export default async function PublishPage({ params }: { params: Promise<{ lang: 
                   </p>
                 )}
 
+                {entry.state === "scheduled" && (
+                  <p className="mt-3 text-sm text-ink-soft">
+                    {p.scheduledElsewhere}{" "}
+                    <Link href={`/${lang}/calendar`} className="text-cobalt underline underline-offset-2">
+                      {t.navCalendar}
+                    </Link>
+                  </p>
+                )}
+
                 {!locked && (
                   <div className="mt-4">
                     {chosen && (
                       <p data-chosen className="mb-3 text-sm font-semibold text-cobalt">
                         {chosen.mode === "now" ? p.chosenNow : p.chosenAt.replace("{time}", scheduleLabel(chosen.at!, lang))}
-                        {chosen.audience === "trial" && ` · Trial`}
+                        {chosen.audience === "trial" && ` · ${p.trialShort}`}
                       </p>
                     )}
                     <details open={!chosen ? true : undefined}>
@@ -96,7 +106,8 @@ export default async function PublishPage({ params }: { params: Promise<{ lang: 
                         />
                       </div>
                     </details>
-                    {chosen && (
+                    {chosen && byHand && <p className="mt-4 text-sm text-ink-soft">{p.byHand}</p>}
+                    {chosen && !byHand && (
                       <section className="mt-4 rounded-lg bg-canvas p-3" data-draft={entry.draft?.status ?? "none"}>
                         <h3 className="label mb-2">{p.draftTitle}</h3>
                         {entry.draft?.status === "ready" && (

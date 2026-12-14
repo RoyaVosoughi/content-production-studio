@@ -36,6 +36,8 @@ export type QueueEntry = {
   /** The time the weekly calendar would give this post, or the next usual time. */
   /** The draft made in step 2 for this version, or null. */
   draft: DraftInfo | null;
+  /** When the post is scheduled to go out, once it is. */
+  scheduledAt: Date | null;
   suggestedAt: Date;
   createdAt: Date;
 };
@@ -129,7 +131,8 @@ export async function publishQueue(db: Db, language: string, firstDay: number, n
       error: publication?.error ?? null,
       choice:
         choice && choice.version === piece.currentVersion ? { mode: choice.mode, at: choice.at, audience: choice.audience } : null,
-      draft: await currentDraft(db, piece.id),
+      draft: await currentDraft(db, piece.id, now),
+      scheduledAt: state === "scheduled" ? schedule!.at : null,
       suggestedAt: suggested.get(piece.id) ?? nextUsualTime(plan.time, now),
       createdAt: piece.createdAt,
     });

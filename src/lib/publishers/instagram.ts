@@ -122,6 +122,7 @@ export const instagramPublisher: Publisher = {
   async publish(input) {
     return releaseContainer(await carouselContainer(input));
   },
+  draftLifetimeHours: 24,
   async createDraft(input) {
     return draftOf(await carouselContainer(input));
   },
@@ -133,6 +134,7 @@ export const instagramStoryPublisher: Publisher = {
   async publish(input) {
     return releaseContainer(await storyContainer(input));
   },
+  draftLifetimeHours: 24,
   async createDraft(input) {
     return draftOf(await storyContainer(input));
   },

@@ -38,6 +38,10 @@ export interface Publisher {
    * It never makes anything public, so any failure is safe to retry.
    */
   createDraft?(input: PublishInput): Promise<PlatformDraft>;
+  /** How long the platform keeps a draft, when it expires on its own. */
+  draftLifetimeHours?: number;
+  /** Deletes a draft made earlier, so remaking it leaves nothing behind. A draft already gone counts as deleted. */
+  discardDraft?(draftId: string): Promise<void>;
   /** Whether the studio can delete a live post here itself, with the settings as they are now. */
   canUnpublish?(): boolean;
   /**

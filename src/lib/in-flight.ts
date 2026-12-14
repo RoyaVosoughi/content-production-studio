@@ -6,9 +6,13 @@ import { StudioError } from "./errors";
 // one AI change runs per post at a time, and the second is turned away at once with a clear reason.
 const running = new Set<string>();
 
-export async function onePerPost<T>(key: string, work: () => Promise<T>): Promise<T> {
+export async function onePerPost<T>(
+  key: string,
+  work: () => Promise<T>,
+  busy = "This post is already being changed. Wait for that to finish, then reload the page.",
+): Promise<T> {
   if (running.has(key)) {
-    throw new StudioError("This post is already being changed. Wait for that to finish, then reload the page.");
+    throw new StudioError(busy);
   }
   running.add(key);
   try {

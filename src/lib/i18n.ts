@@ -374,7 +374,7 @@ const en = {
   navPublish: "Publish",
   publishQueue: {
     title: "Ready to publish",
-    intro: "Everything you sent from a tab waits here. Choose how each one goes out: now, or at a day and time. Nothing is sent from this page yet; the next steps make a draft on the platform for you to check first.",
+    intro: "Everything you sent from a tab waits here. Choose how each one goes out: now, or at a day and time. Then make a draft on the platform. Nothing goes public until you approve the draft.",
     empty: "Nothing is waiting. Finish a post in one of the Studio tabs and send it to publish.",
     emptyLink: "Open the Studio",
     goal: "Goal",
@@ -401,7 +401,6 @@ const en = {
     stateFailed: "The last send failed",
     stateUnknown: "May have gone out: check the platform",
     open: "Open the post",
-    nextStep: "Next: the studio makes a draft on the platform for you to check.",
     draftTitle: "Draft on the platform",
     makeDraft: "Make the draft",
     makingDraft: "Making the draft…",
@@ -411,6 +410,9 @@ const en = {
     draftExpires: "Expires {time}",
     draftFailed: "The draft couldn't be made. Nothing was posted.",
     draftNext: "Next: you check the draft and approve it.",
+    trialShort: "Trial",
+    byHand: "Videos are posted by hand for now, so there is no draft to make. Open the post to download the video and record it.",
+    scheduledElsewhere: "This post is already scheduled. Move or cancel it in the",
   },
   calendar: {
     title: "This week's posts",
@@ -1882,7 +1884,7 @@ const fa: Strings = {
   navPublish: "انتشار",
   publishQueue: {
     title: "آماده‌ی انتشار",
-    intro: "هر چیزی که از یک تب فرستاده‌اید اینجا منتظر است. برای هر کدام انتخاب کنید چطور منتشر شود: همین الان، یا در یک روز و ساعت. از این صفحه هنوز چیزی فرستاده نمی‌شود؛ گام‌های بعدی اول یک پیش‌نویس روی خود پلتفرم می‌سازند تا شما ببینید.",
+    intro: "هر چیزی که از یک تب فرستاده‌اید اینجا منتظر است. برای هر کدام انتخاب کنید چطور منتشر شود: همین الان، یا در یک روز و ساعت. بعد یک پیش‌نویس روی خود پلتفرم بسازید. تا پیش‌نویس را تأیید نکنید چیزی عمومی نمی‌شود.",
     empty: "چیزی منتظر نیست. یک پست را در یکی از تب‌های استودیو تمام کنید و به انتشار بفرستید.",
     emptyLink: "باز کردن استودیو",
     goal: "هدف",
@@ -1909,7 +1911,6 @@ const fa: Strings = {
     stateFailed: "آخرین ارسال ناموفق بود",
     stateUnknown: "شاید منتشر شده باشد: پلتفرم را ببینید",
     open: "باز کردن پست",
-    nextStep: "گام بعد: استودیو یک پیش‌نویس روی پلتفرم می‌سازد تا شما ببینید.",
     draftTitle: "پیش‌نویس روی پلتفرم",
     makeDraft: "ساختن پیش‌نویس",
     makingDraft: "در حال ساخت پیش‌نویس…",
@@ -1919,6 +1920,9 @@ const fa: Strings = {
     draftExpires: "منقضی می‌شود: {time}",
     draftFailed: "پیش‌نویس ساخته نشد. چیزی منتشر نشد.",
     draftNext: "گام بعد: پیش‌نویس را می‌بینید و تأیید می‌کنید.",
+    trialShort: "Trial",
+    byHand: "ویدیوها فعلاً دستی منتشر می‌شوند، برای همین پیش‌نویسی ساخته نمی‌شود. پست را باز کنید، ویدیو را بگیرید و ثبتش کنید.",
+    scheduledElsewhere: "این پست از قبل زمان‌بندی شده. جابه‌جا یا لغوش کنید در",
   },
   calendar: {
     title: "پست‌های این هفته",

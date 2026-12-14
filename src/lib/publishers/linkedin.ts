@@ -134,6 +134,10 @@ export const linkedinPublisher: Publisher = {
     return { draftId: externalId, previewUrl: null, expiresAt: null };
   },
 
+  async discardDraft(draftId) {
+    return this.unpublish!(draftId);
+  },
+
   canUnpublish() {
     return Boolean(process.env.LINKEDIN_ACCESS_TOKEN);
   },
