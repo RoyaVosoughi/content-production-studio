@@ -1,6 +1,6 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { checkPostable, publishInput, type PublishDeps } from "./content";
-import { ideas, pieces, platformDrafts, publications, publishChoices } from "./db/schema";
+import { ideas, pieces, platformDrafts, publications, publishChoices, scheduledPosts, studioItems } from "./db/schema";
 import { onePerPost } from "./in-flight";
 import { StudioError } from "./errors";
 import { PLATFORM_NAMES, type Platform } from "./platforms";
@@ -39,7 +39,7 @@ async function makeDraftNow(deps: Draftable, pieceId: string, version: number, n
     db
       .insert(platformDrafts)
       .values({ pieceId, version, ...values })
-      .onConflictDoUpdate({ target: platformDrafts.pieceId, set: { version, previewUrl: null, expiresAt: null, externalId: null, error: null, createdAt: new Date(), ...values } });
+      .onConflictDoUpdate({ target: platformDrafts.pieceId, set: { version, previewUrl: null, expiresAt: null, externalId: null, error: null, approvedAt: null, createdAt: new Date(), ...values } });
 
   if (!publisher.createDraft) {
     await save({ kind: "studio", status: "ready" });
@@ -63,7 +63,7 @@ async function makeDraftNow(deps: Draftable, pieceId: string, version: number, n
   }
 }
 
-export type DraftInfo = { kind: "platform" | "studio"; status: "ready" | "failed"; error: string | null; expiresAt: Date | null; previewUrl: string | null };
+export type DraftInfo = { kind: "platform" | "studio"; status: "ready" | "failed"; error: string | null; expiresAt: Date | null; previewUrl: string | null; approvedAt: Date | null };
 
 /** The draft for the post's current version, or null when there is none or it is out of date. */
 export async function currentDraft(db: PublishDeps["db"], pieceId: string, now = new Date()): Promise<DraftInfo | null> {
@@ -75,6 +75,55 @@ export async function currentDraft(db: PublishDeps["db"], pieceId: string, now =
   if (!row || row.draft.version !== row.version) return null;
   // A platform removes its draft when it expires, so an expired one is gone.
   if (row.draft.expiresAt && row.draft.expiresAt.getTime() <= now.getTime()) return null;
-  const { kind, status, error, expiresAt, previewUrl } = row.draft;
-  return { kind, status, error, expiresAt, previewUrl };
+  const { kind, status, error, expiresAt, previewUrl, approvedAt } = row.draft;
+  return { kind, status, error, expiresAt, previewUrl, approvedAt };
+}
+
+/** Publish step 3: you checked the draft and approve it. It is saved for this exact version; nothing goes live yet. */
+export async function approveDraft(db: PublishDeps["db"], pieceId: string, version: number, now = new Date()) {
+  const [piece] = await db.select().from(pieces).where(eq(pieces.id, pieceId));
+  if (!piece) throw new StudioError("This post no longer exists.");
+  if (piece.currentVersion !== version) throw new StudioError("This post changed since you opened it. Reload and check the latest draft.");
+  const draft = await currentDraft(db, pieceId, now);
+  if (!draft) throw new StudioError("There is no draft to approve. Make the draft first.");
+  if (draft.status !== "ready") throw new StudioError("The draft failed. Make it again before approving.");
+  const [publication] = await db.select().from(publications).where(eq(publications.pieceId, pieceId));
+  if (publication && publication.status !== "failed") throw new StudioError("This post is already sent or live.");
+  await db.update(platformDrafts).set({ approvedAt: now }).where(and(eq(platformDrafts.pieceId, pieceId), eq(platformDrafts.version, version)));
+}
+
+/**
+ * Publish step 3, the other answer: the draft is rejected. It is deleted from the platform, and the post goes back
+ * to its card in its tab, to be changed there. Returns where the card is, or null for a post made without a tab.
+ */
+export async function rejectDraft(
+  { db, publishers }: Pick<PublishDeps, "db" | "publishers">,
+  pieceId: string,
+  version: number,
+): Promise<{ channel: string; itemId: string } | null> {
+  return onePerPost(`draft:${pieceId}`, async () => {
+    const [piece] = await db.select().from(pieces).where(eq(pieces.id, pieceId));
+    if (!piece) throw new StudioError("This post no longer exists.");
+    if (piece.currentVersion !== version) throw new StudioError("This post changed since you opened it. Reload and check the latest draft.");
+    const [publication] = await db.select().from(publications).where(eq(publications.pieceId, pieceId));
+    if (publication && publication.status !== "failed") throw new StudioError("This post is already sent or live, so it can't go back.");
+    const [schedule] = await db.select().from(scheduledPosts).where(eq(scheduledPosts.pieceId, pieceId));
+    if (schedule && schedule.status !== "cancelled") throw new StudioError("This post is scheduled. Cancel the schedule on the calendar first.");
+
+    const [draft] = await db.select().from(platformDrafts).where(eq(platformDrafts.pieceId, pieceId));
+    const publisher = publishers[piece.platform as Platform];
+    if (draft?.kind === "platform" && draft.status === "ready" && draft.externalId && publisher?.discardDraft) {
+      // A draft that stays behind is never public, and an Instagram one expires by itself, so this doesn't stop the rejection.
+      await publisher.discardDraft(draft.externalId).catch((error) => console.error("A rejected draft couldn't be deleted:", error));
+    }
+    const [item] = await db.select().from(studioItems).where(eq(studioItems.pieceId, pieceId));
+    // The post, its versions, choice and draft go; the card in the tab is kept and is open again.
+    const [idea] = await db.select({ id: ideas.id }).from(ideas).where(eq(ideas.id, piece.ideaId));
+    await db.delete(pieces).where(eq(pieces.id, pieceId));
+    if (idea) {
+      const [other] = await db.select({ id: pieces.id }).from(pieces).where(eq(pieces.ideaId, idea.id)).limit(1);
+      if (!other && item) await db.delete(ideas).where(eq(ideas.id, idea.id));
+    }
+    return item ? { channel: item.channel, itemId: item.id } : null;
+  }, "This post is being changed right now. Wait for it to finish, then reload the page.");
 }

@@ -2,7 +2,7 @@ import { and, asc, eq } from "drizzle-orm";
 import { currentDraft, type DraftInfo } from "./publish-draft";
 import { getWeekPlan, loadWeek } from "./calendar";
 import type { Db } from "./db/client";
-import { ideas, pieces, publications, publishChoices, scheduledPosts, studioItems } from "./db/schema";
+import { ideas, pieceVersions, pieces, publications, publishChoices, scheduledPosts, studioItems, type PieceContent } from "./db/schema";
 import { StudioError } from "./errors";
 import { isPlatform, type Platform } from "./platforms";
 
@@ -36,6 +36,8 @@ export type QueueEntry = {
   /** The time the weekly calendar would give this post, or the next usual time. */
   /** The draft made in step 2 for this version, or null. */
   draft: DraftInfo | null;
+  /** The exact content of this version, shown for the check in step 3. */
+  content: PieceContent;
   /** When the post is scheduled to go out, once it is. */
   scheduledAt: Date | null;
   suggestedAt: Date;
@@ -92,13 +94,14 @@ function nextUsualTime(time: string, now: Date): Date {
 /** Everything sent from the tabs that is not live yet, oldest first, in one content language. */
 export async function publishQueue(db: Db, language: string, firstDay: number, now = new Date()): Promise<QueueEntry[]> {
   const rows = await db
-    .select({ piece: pieces, idea: ideas, publication: publications, schedule: scheduledPosts, choice: publishChoices, item: studioItems })
+    .select({ piece: pieces, idea: ideas, publication: publications, schedule: scheduledPosts, choice: publishChoices, item: studioItems, version: pieceVersions.content })
     .from(pieces)
     .innerJoin(ideas, eq(ideas.id, pieces.ideaId))
     .leftJoin(publications, eq(publications.pieceId, pieces.id))
     .leftJoin(scheduledPosts, eq(scheduledPosts.pieceId, pieces.id))
     .leftJoin(publishChoices, eq(publishChoices.pieceId, pieces.id))
     .leftJoin(studioItems, eq(studioItems.pieceId, pieces.id))
+    .innerJoin(pieceVersions, and(eq(pieceVersions.pieceId, pieces.id), eq(pieceVersions.version, pieces.currentVersion)))
     .where(and(eq(ideas.language, language)))
     .orderBy(asc(pieces.createdAt));
 
@@ -113,7 +116,7 @@ export async function publishQueue(db: Db, language: string, firstDay: number, n
   }
 
   const entries: QueueEntry[] = [];
-  for (const { piece, idea, publication, schedule, choice, item } of rows) {
+  for (const { piece, idea, publication, schedule, choice, item, version } of rows) {
     if (!isPlatform(piece.platform) || publication?.status === "posted") continue;
     let state: QueueEntry["state"] = "waiting";
     if (publication?.status === "sending") state = "sending";
@@ -132,6 +135,7 @@ export async function publishQueue(db: Db, language: string, firstDay: number, n
       choice:
         choice && choice.version === piece.currentVersion ? { mode: choice.mode, at: choice.at, audience: choice.audience } : null,
       draft: await currentDraft(db, piece.id, now),
+      content: version,
       scheduledAt: state === "scheduled" ? schedule!.at : null,
       suggestedAt: suggested.get(piece.id) ?? nextUsualTime(plan.time, now),
       createdAt: piece.createdAt,

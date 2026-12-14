@@ -875,6 +875,26 @@ export async function makeDraftAction(_: ActionState, form: FormData) {
   });
 }
 
+/** Publish step 3: you checked the draft and approve it. Nothing goes live yet. */
+export async function approvePlatformDraftAction(_: ActionState, form: FormData) {
+  return perform(async () => {
+    const { approveDraft } = await import("@/lib/publish-draft");
+    await approveDraft(await getDb(), text(form, "pieceId"), versionFrom(form));
+  });
+}
+
+/** Publish step 3: you reject the draft. It is deleted and the post goes back to its card in its tab. */
+export async function rejectDraftAction(_: ActionState, form: FormData) {
+  let to: string | null = null;
+  const state = await perform(async () => {
+    const { rejectDraft } = await import("@/lib/publish-draft");
+    const back = await rejectDraft(await content.defaultPublishDeps(), text(form, "pieceId"), versionFrom(form));
+    to = back ? `/${uiFrom(form)}/studio/${back.channel}/${back.itemId}` : `/${uiFrom(form)}/publish`;
+  });
+  if (!state && to) redirect(to);
+  return state;
+}
+
 /** Your weekly posting pattern: the channels for each weekday, the time, and the days between one idea's posts. */
 export async function saveWeekPlanAction(_: ActionState, form: FormData) {
   return perform(async () => {

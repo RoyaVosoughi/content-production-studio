@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
-import { makeDraftAction } from "@/app/actions";
+import { approvePlatformDraftAction, makeDraftAction, rejectDraftAction } from "@/app/actions";
+import { imageOf } from "@/lib/content";
 import { PublishMode } from "@/components/publish-mode";
 import { textDirection } from "@/lib/language";
 import { isVideoPlatform, platformLabel } from "@/lib/platforms";
@@ -116,7 +117,68 @@ export default async function PublishPage({ params }: { params: Promise<{ lang: 
                               {(entry.draft.kind === "platform" ? p.draftPlatform : p.draftStudio).replace("{platform}", platformLabel(entry.platform, lang))}
                             </p>
                             {entry.draft.expiresAt && <p className="mt-1 text-xs text-ink-soft">{p.draftExpires.replace("{time}", scheduleLabel(entry.draft.expiresAt, lang))}</p>}
-                            <p className="mt-2 text-xs text-ink-soft">{p.draftNext}</p>
+                            {!entry.draft.approvedAt && <p className="mt-2 text-xs text-ink-soft">{p.draftNext}</p>}
+                            <div className="mt-3 rounded-lg border border-mist bg-paper p-3" data-review>
+                              <h4 className="label mb-1">{p.reviewTitle}</h4>
+                              <p className="mb-2 text-xs text-ink-soft">{p.reviewIntro}</p>
+                              {entry.content.title && (
+                                <p className="mb-2 text-sm" dir={textDirection(view)}>
+                                  <span className="font-semibold">{p.reviewTitleField}: </span>
+                                  <bdi>{entry.content.title}</bdi>
+                                </p>
+                              )}
+                              <p className="label mb-1">{p.reviewText}</p>
+                              <p className="whitespace-pre-wrap text-sm" dir={textDirection(view)} data-review-text>
+                                {entry.content.body}
+                              </p>
+                              {(entry.content.slides?.length ?? 0) > 0 && (
+                                <>
+                                  <p className="label mb-1 mt-3">{p.reviewSlides}</p>
+                                  <div className="flex gap-2 overflow-x-auto">
+                                    {entry.content.slides!.map((_, index) => (
+                                      // eslint-disable-next-line @next/next/no-img-element
+                                      <img key={index} src={`/api/slides/${entry.pieceId}/${index + 1}?v=${entry.version}`} alt={p.reviewSlideAlt.replace("{n}", String(index + 1))} className="h-40 w-auto rounded-md border border-mist" loading="lazy" />
+                                    ))}
+                                  </div>
+                                </>
+                              )}
+                              {imageOf(entry.platform, entry.content) && (
+                                <>
+                                  <p className="label mb-1 mt-3">{p.reviewImage}</p>
+                                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                                  <img src={`/api/post-image/${entry.pieceId}?v=${entry.version}`} alt={p.reviewImageAlt} className="max-h-72 w-auto rounded-md border border-mist" loading="lazy" />
+                                </>
+                              )}
+                              {entry.draft.previewUrl && (
+                                <p className="mt-3 text-sm">
+                                  <a href={entry.draft.previewUrl} target="_blank" rel="noreferrer" className="text-cobalt underline underline-offset-2">
+                                    {p.reviewOpenDraft.replace("{platform}", platformLabel(entry.platform, lang))}
+                                  </a>
+                                </p>
+                              )}
+                            </div>
+                            {entry.draft.approvedAt ? (
+                              <p role="status" data-approved className="mt-3 text-sm font-semibold text-cobalt">
+                                {p.approved.replace("{time}", scheduleLabel(entry.draft.approvedAt, lang))}
+                              </p>
+                            ) : (
+                              <ActionForm action={approvePlatformDraftAction} className="mt-3">
+                                <input type="hidden" name="pieceId" value={entry.pieceId} />
+                                <input type="hidden" name="version" value={entry.version} />
+                                <SubmitButton pendingLabel={p.approving} className="btn-primary">
+                                  {p.approve}
+                                </SubmitButton>
+                              </ActionForm>
+                            )}
+                            <ActionForm action={rejectDraftAction} className="mt-2">
+                              <input type="hidden" name="pieceId" value={entry.pieceId} />
+                              <input type="hidden" name="version" value={entry.version} />
+                              <input type="hidden" name="ui" value={lang} />
+                              <SubmitButton pendingLabel={p.rejecting} className="btn-quiet">
+                                {p.reject}
+                              </SubmitButton>
+                              <span className="ms-2 text-xs text-ink-soft">{p.rejectHint}</span>
+                            </ActionForm>
                           </>
                         )}
                         {entry.draft?.status === "failed" && (

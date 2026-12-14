@@ -556,6 +556,8 @@ export const platformDrafts = pgTable("platform_drafts", {
   expiresAt: timestamp("expires_at", { withTimezone: true }),
   status: text("status").$type<"ready" | "failed">().notNull(),
   error: text("error"),
+  // Publish step 3: when you checked this draft and approved it. Making the draft again clears it.
+  approvedAt: timestamp("approved_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -867,6 +869,7 @@ CREATE TABLE IF NOT EXISTS platform_drafts (
   error text,
   created_at timestamptz NOT NULL DEFAULT now()
 );
+ALTER TABLE platform_drafts ADD COLUMN IF NOT EXISTS approved_at timestamptz;
 CREATE TABLE IF NOT EXISTS post_results (
   piece_id uuid PRIMARY KEY REFERENCES pieces(id) ON DELETE CASCADE,
   numbers jsonb NOT NULL,
