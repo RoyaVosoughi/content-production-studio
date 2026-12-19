@@ -596,7 +596,16 @@ describe("videos Sam films", () => {
     }));
     const writing = { ...deps, writer: { ...deps.writer, writeVideoPackage } as unknown as StudioDeps["writer"] };
 
-    expect(await writeFromVideo(writing, reel.id, 4, {}, fakeDraw)).toBe(5);
+    // Stands in for the picture model: "you in your office" is the picture it was given, kept as a new file.
+    const { savePictureBytes, saveLogo } = await import("@/lib/media");
+    const makeScene = vi.fn(async (picture: { bytes: Buffer; type: string }) => savePictureBytes(picture.bytes, picture.type));
+    const pages: string[] = [];
+    const draw: DrawCards = async (list) => {
+      pages.push(...list.map((page) => page.html));
+      await fakeDraw(list);
+    };
+
+    expect(await writeFromVideo(writing, reel.id, 4, {}, draw, makeScene)).toBe(5);
     let [piece] = await getPieces(db, reel.ideaId);
     const content = piece.current.content;
     // Written from what the video keeps: the false start is cut.
@@ -614,27 +623,45 @@ describe("videos Sam films", () => {
     expect(content.videoCover?.photo).toBeNull();
     expect(content.videoCover?.frameAt).toBeGreaterThan(0);
     await expect(stat(path.join(dataDir, "media", content.videoCover!.file))).resolves.toBeTruthy();
+    // You are put in your office by default, from that frame; no logo yet, so none is drawn.
+    expect(content.videoCover?.office).toBe(true);
+    expect(content.videoCover?.scene?.from).toBe(`frame:${content.videoCover!.frameAt!.toFixed(2)}`);
+    expect(makeScene).toHaveBeenCalledTimes(1);
+    expect(pages.at(-1)).not.toContain('class="logo"');
 
     // Another title keeps the same frame.
-    expect(await redrawVideoCover(db, reel.id, 5, { title: content.videoCover!.titles[1] }, fakeDraw)).toBe(6);
+    expect(await redrawVideoCover(db, reel.id, 5, { title: content.videoCover!.titles[1] }, draw, makeScene)).toBe(6);
     [piece] = await getPieces(db, reel.ideaId);
     expect(piece.current.content.videoCover?.title.lines).toEqual(["Who does", "your admin?"]);
     expect(piece.current.content.videoCover?.frameAt).toBe(content.videoCover?.frameAt);
     expect(piece.current.content.body).toBe(content.body);
+    // ...and the same office picture: no second request to the picture model.
+    expect(piece.current.content.videoCover?.scene).toEqual(content.videoCover?.scene);
+    expect(makeScene).toHaveBeenCalledTimes(1);
 
     // A photo of yours goes behind it instead; null goes back to the frame.
-    const { savePictureBytes } = await import("@/lib/media");
     const { readFile } = await import("node:fs/promises");
     const photo = await savePictureBytes(await readFile(path.join(dataDir, "media", content.videoCover!.file)), "image/jpeg");
-    expect(await redrawVideoCover(db, reel.id, 6, { photo }, fakeDraw)).toBe(7);
+    expect(await redrawVideoCover(db, reel.id, 6, { photo }, draw, makeScene)).toBe(7);
     [piece] = await getPieces(db, reel.ideaId);
     expect(piece.current.content.videoCover?.photo).toBe(photo);
-    expect(await redrawVideoCover(db, reel.id, 7, { photo: null }, fakeDraw)).toBe(8);
+    expect(piece.current.content.videoCover?.scene?.from).toBe(photo);
+    expect(makeScene).toHaveBeenCalledTimes(2);
+    expect(await redrawVideoCover(db, reel.id, 7, { photo: null }, draw, makeScene)).toBe(8);
     [piece] = await getPieces(db, reel.ideaId);
     expect(piece.current.content.videoCover?.photo).toBeNull();
 
+    // Your logo goes at the top left; the plain picture, without the office, asks the model nothing.
+    await saveLogo(new File([await readFile(path.join(dataDir, "media", content.videoCover!.file))], "logo.png", { type: "image/png" }));
+    const asked = makeScene.mock.calls.length;
+    expect(await redrawVideoCover(db, reel.id, 8, { office: false }, draw, makeScene)).toBe(9);
+    [piece] = await getPieces(db, reel.ideaId);
+    expect(piece.current.content.videoCover).toMatchObject({ office: false, scene: null });
+    expect(makeScene).toHaveBeenCalledTimes(asked);
+    expect(pages.at(-1)).toContain('class="logo"');
+
     // A title with no lines is refused; an old version is refused.
-    await expect(redrawVideoCover(db, reel.id, 8, { title: { lines: [" "], highlight: "" } }, fakeDraw)).rejects.toThrow("one to five lines");
+    await expect(redrawVideoCover(db, reel.id, 9, { title: { lines: [" "], highlight: "" } }, fakeDraw)).rejects.toThrow("one to five lines");
     await expect(writeFromVideo(writing, reel.id, 4, {}, fakeDraw)).rejects.toThrow(StudioError);
     delete process.env.MEDIA_DIR;
   }, 120_000);

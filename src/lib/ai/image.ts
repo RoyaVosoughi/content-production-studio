@@ -20,8 +20,10 @@ export function pictureOf(body: unknown): { bytes: Buffer; type: string } | null
   return null;
 }
 
-/** Makes one picture from a description, keeps it in the media folder and returns its file name. */
-export async function generatePicture(prompt: string): Promise<string> {
+type AskPart = { text: string } | { inlineData: { mimeType: string; data: string } };
+
+/** Sends one request to Gemini's picture model and keeps the picture it answers with. */
+async function askForPicture(parts: AskPart[], aspectRatio?: string): Promise<string> {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) throw new StudioError("Making pictures needs a GEMINI_API_KEY in .env.local.");
   const model = IMAGE_MODEL();
@@ -30,7 +32,10 @@ export async function generatePicture(prompt: string): Promise<string> {
     response = await fetch(ENDPOINT(model), {
       method: "POST",
       headers: { "x-goog-api-key": apiKey, "Content-Type": "application/json" },
-      body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseModalities: ["IMAGE"] } }),
+      body: JSON.stringify({
+        contents: [{ parts }],
+        generationConfig: { responseModalities: ["IMAGE"], ...(aspectRatio ? { imageConfig: { aspectRatio } } : {}) },
+      }),
       signal: AbortSignal.timeout(120_000),
     });
   } catch {
@@ -51,4 +56,17 @@ export async function generatePicture(prompt: string): Promise<string> {
   const picture = pictureOf(body);
   if (!picture) throw new StudioError("Gemini answered without a picture. Try again, or draw a card instead.");
   return savePictureBytes(picture.bytes, picture.type);
+}
+
+/** Makes one picture from a description, keeps it in the media folder and returns its file name. */
+export async function generatePicture(prompt: string): Promise<string> {
+  return askForPicture([{ text: prompt }]);
+}
+
+/**
+ * Makes a new picture from a photo and a description, such as you in your office for a cover, keeps
+ * it in the media folder and returns its file name.
+ */
+export async function generateFromPhoto(photo: { bytes: Buffer; type: string }, prompt: string, aspectRatio = "9:16"): Promise<string> {
+  return askForPicture([{ inlineData: { mimeType: photo.type, data: photo.bytes.toString("base64") } }, { text: prompt }], aspectRatio);
 }

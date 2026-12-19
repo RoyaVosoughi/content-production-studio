@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { StudioError } from "./errors";
 
@@ -37,6 +37,34 @@ export async function savePictureBytes(bytes: Buffer, type: string): Promise<str
 export async function readPhoto(name: string): Promise<{ bytes: Buffer; type: string } | null> {
   if (!NAME.test(name)) return null;
   try {
+    const bytes = await readFile(/*turbopackIgnore: true*/ path.join(/*turbopackIgnore: true*/ MEDIA_DIR(), name));
+    return { bytes, type: CONTENT_TYPES[name.split(".")[1] as keyof typeof CONTENT_TYPES] };
+  } catch {
+    return null;
+  }
+}
+
+// Your logo, drawn at the top left of every video cover. One file, replaced when you upload another.
+const LOGO = /^logo\.(png|webp|jpg)$/;
+
+/** Keeps your logo for the covers. A PNG or WebP with a clear background looks best. */
+export async function saveLogo(file: File): Promise<void> {
+  const extension = TYPES[file.type as keyof typeof TYPES];
+  if (!extension) throw new StudioError("Use a PNG, WebP or JPEG logo.");
+  if (file.size > MAX_PHOTO_BYTES) throw new StudioError("The logo can be up to 8 MB.");
+  if (file.size === 0) throw new StudioError("Choose your logo first.");
+  await mkdir(/*turbopackIgnore: true*/ MEDIA_DIR(), { recursive: true });
+  for (const old of await readdir(/*turbopackIgnore: true*/ MEDIA_DIR())) {
+    if (LOGO.test(old)) await rm(/*turbopackIgnore: true*/ path.join(/*turbopackIgnore: true*/ MEDIA_DIR(), old), { force: true });
+  }
+  await writeFile(/*turbopackIgnore: true*/ path.join(/*turbopackIgnore: true*/ MEDIA_DIR(), `logo.${extension}`), Buffer.from(await file.arrayBuffer()));
+}
+
+/** Your logo's bytes and type, or null when you haven't added one. */
+export async function readLogo(): Promise<{ bytes: Buffer; type: string } | null> {
+  try {
+    const name = (await readdir(/*turbopackIgnore: true*/ MEDIA_DIR())).find((file) => LOGO.test(file));
+    if (!name) return null;
     const bytes = await readFile(/*turbopackIgnore: true*/ path.join(/*turbopackIgnore: true*/ MEDIA_DIR(), name));
     return { bytes, type: CONTENT_TYPES[name.split(".")[1] as keyof typeof CONTENT_TYPES] };
   } catch {

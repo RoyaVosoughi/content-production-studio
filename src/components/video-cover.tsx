@@ -2,7 +2,7 @@
 
 import type { VideoCover } from "@/lib/db/schema";
 import type { Strings } from "@/lib/i18n";
-import { redrawCoverAction, writeFromVideoAction } from "@/app/actions";
+import { redrawCoverAction, saveCoverLogoAction, writeFromVideoAction } from "@/app/actions";
 import { ActionForm, SubmitButton } from "./action-form";
 
 /**
@@ -44,10 +44,12 @@ export function VideoCoverPanel({
             <input type="file" name="photo" accept="image/jpeg,image/png,image/webp" className="max-w-full text-sm" />
             <span className="mt-1 block text-xs text-ink-soft">{c.photoHint}</span>
           </label>
+          <OfficeBox on t={t} />
           <SubmitButton pendingLabel={c.writing} className="btn-primary">
             {c.write}
           </SubmitButton>
         </ActionForm>
+        <LogoForm hidden={hidden} t={t} />
       </section>
     );
   }
@@ -64,7 +66,10 @@ export function VideoCoverPanel({
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={`/api/media/${cover.file}`} alt={c.title} className="w-[180px] rounded-lg border border-mist" data-cover-image />
         <div className="min-w-0 space-y-3">
-          <p className="text-xs text-ink-soft">{cover.photo ? c.onPhoto : c.onFrame}</p>
+          <p className="text-xs text-ink-soft">
+            {cover.photo ? c.onPhoto : c.onFrame}
+            {cover.office ? ` ${c.inOffice}` : ""}
+          </p>
           <ActionForm action={redrawCoverAction} className="space-y-2">
             {hidden}
             <span className="label block">{c.choose}</span>
@@ -126,7 +131,13 @@ export function VideoCoverPanel({
             {c.useFrame}
           </SubmitButton>
         )}
+        <SubmitButton name="mode" value={cover.office ? "office-off" : "office-on"} pendingLabel={c.drawing}>
+          {cover.office ? c.officeOff : c.officeOn}
+        </SubmitButton>
       </ActionForm>
+      <p className="text-xs text-ink-soft">{c.officeHint}</p>
+
+      <LogoForm hidden={hidden} t={t} />
 
       <ActionForm action={writeFromVideoAction} className="space-y-2 text-sm">
         {hidden}
@@ -134,9 +145,39 @@ export function VideoCoverPanel({
           <span className="label mb-1 block">{c.again}</span>
           <input name="request" dir="auto" className="field" placeholder={c.againHint} />
         </label>
+        <OfficeBox on={cover.office ?? false} t={t} />
         <SubmitButton pendingLabel={c.writing}>{c.writeAgain}</SubmitButton>
         <p className="text-xs text-ink-soft">{c.replaces}</p>
       </ActionForm>
     </section>
+  );
+}
+
+/** Whether the picture model puts you in your office before the title is drawn. */
+function OfficeBox({ on, t }: { on: boolean; t: Strings }) {
+  return (
+    <label className="flex items-start gap-2 text-sm">
+      <input type="checkbox" name="office" defaultChecked={on} className="mt-1" />
+      <span>
+        {t.videoCover.office}
+        <span className="block text-xs text-ink-soft">{t.videoCover.officeHint}</span>
+      </span>
+    </label>
+  );
+}
+
+/** Your logo, drawn at the top left of every cover. */
+function LogoForm({ hidden, t }: { hidden: React.ReactNode; t: Strings }) {
+  const c = t.videoCover;
+  return (
+    <ActionForm action={saveCoverLogoAction} className="flex flex-wrap items-end gap-2 text-sm">
+      {hidden}
+      <label className="block">
+        <span className="label mb-1 block">{c.logo}</span>
+        <input type="file" name="logo" accept="image/png,image/webp,image/jpeg" className="max-w-full text-sm" />
+        <span className="mt-1 block text-xs text-ink-soft">{c.logoHint}</span>
+      </label>
+      <SubmitButton pendingLabel={c.drawing}>{c.saveLogo}</SubmitButton>
+    </ActionForm>
   );
 }

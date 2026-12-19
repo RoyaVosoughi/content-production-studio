@@ -10,7 +10,7 @@ import * as animation from "@/lib/animations";
 import * as content from "@/lib/content";
 import { getDb } from "@/lib/db/client";
 import type { EditPlan } from "@/lib/db/schema";
-import { savePhoto } from "@/lib/media";
+import { saveLogo, savePhoto } from "@/lib/media";
 import { coverTitleFromText } from "@/lib/video/cover";
 import { saveSlideAudio } from "@/lib/video/slideshow";
 import { useStoryVideo } from "@/lib/story-video";
@@ -1121,6 +1121,7 @@ export async function writeFromVideoAction(_: ActionState, form: FormData) {
     const photo = await photoFrom(form);
     await content.writeFromVideo(await studio.defaultDeps(), text(form, "pieceId"), versionFrom(form), {
       request: String(form.get("request") ?? ""),
+      office: form.get("office") === "on",
       ...(photo ? { photo } : {}),
     });
   });
@@ -1138,6 +1139,8 @@ export async function redrawCoverAction(_: ActionState, form: FormData) {
       await content.redrawVideoCover(await getDb(), pieceId, version, { photo });
     } else if (mode === "frame") {
       await content.redrawVideoCover(await getDb(), pieceId, version, { photo: null });
+    } else if (mode === "office-on" || mode === "office-off") {
+      await content.redrawVideoCover(await getDb(), pieceId, version, { office: mode === "office-on" });
     } else if (mode === "own") {
       const title = coverTitleFromText(String(form.get("lines") ?? ""), String(form.get("highlight") ?? ""));
       if (!title) throw new StudioError("Write the title in one to five lines.");
@@ -1149,6 +1152,18 @@ export async function redrawCoverAction(_: ActionState, form: FormData) {
       if (!title) throw new StudioError("That title is no longer there. Reload and try again.");
       await content.redrawVideoCover(await getDb(), pieceId, version, { title });
     }
+  });
+}
+
+/** Your logo for the top left of every video cover, and this cover drawn again with it. */
+export async function saveCoverLogoAction(_: ActionState, form: FormData) {
+  return perform(async () => {
+    const file = form.get("logo");
+    if (!(file instanceof File) || file.size === 0) throw new StudioError("Choose your logo first.");
+    await saveLogo(file);
+    const pieceId = String(form.get("pieceId") ?? "");
+    const piece = pieceId ? await content.currentContent(await getDb(), pieceId, versionFrom(form)) : null;
+    if (piece?.videoCover) await content.redrawVideoCover(await getDb(), pieceId, versionFrom(form), {});
   });
 }
 

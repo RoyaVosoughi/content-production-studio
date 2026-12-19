@@ -311,6 +311,10 @@ export type VideoCover = {
   photo: string | null;
   /** The second of the clip the frame was taken from, when the cover uses one. */
   frameAt: number | null;
+  /** Whether you are put in your office by the picture model. Missing on older covers means no. */
+  office?: boolean;
+  /** The office picture made from your photo or frame (`from` names which), kept so a new title doesn't make another. */
+  scene?: { from: string; file: string } | null;
   /** The drawn cover, a JPEG in the media folder. */
   file: string;
 };

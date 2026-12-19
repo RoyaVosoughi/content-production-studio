@@ -58,15 +58,24 @@ export async function bestFrameTime(source: string, times: number[]): Promise<nu
   });
 }
 
-/** Draws the cover over a picture (JPEG or PNG bytes) and returns it as JPEG bytes. */
+/** Draws the cover over a picture (JPEG or PNG bytes), with your logo when you have one, and returns it as JPEG bytes. */
 export async function drawCover(
-  input: { title: CoverTitle; picture: { bytes: Buffer; type: string } | null; language: Language; brand: VideoBrand },
+  input: {
+    title: CoverTitle;
+    picture: { bytes: Buffer; type: string } | null;
+    logo?: { bytes: Buffer; type: string } | null;
+    language: Language;
+    brand: VideoBrand;
+  },
   draw: DrawCards = chromeDraw,
 ): Promise<Buffer> {
-  const pictureSrc = input.picture ? `data:${input.picture.type};base64,${input.picture.bytes.toString("base64")}` : null;
+  const src = (picture: { bytes: Buffer; type: string } | null | undefined) =>
+    picture ? `data:${picture.type};base64,${picture.bytes.toString("base64")}` : null;
+  const pictureSrc = src(input.picture);
+  const logoSrc = src(input.logo);
   return withTemp(async (dir) => {
     const file = path.join(/*turbopackIgnore: true*/ dir, "cover.jpg");
-    await draw([{ html: coverHtml({ title: input.title, pictureSrc, language: input.language, brand: input.brand }), file, ...COVER_SIZE, element: null }]);
+    await draw([{ html: coverHtml({ title: input.title, pictureSrc, logoSrc, language: input.language, brand: input.brand }), file, ...COVER_SIZE, element: null }]);
     return readFile(/*turbopackIgnore: true*/ file);
   });
 }

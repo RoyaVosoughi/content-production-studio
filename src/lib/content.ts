@@ -57,7 +57,9 @@ import {
 import { footagePath, isRunning, needsPauses, pausesOf, startProcessing, type Transcriber } from "./video/footage";
 import { cleanCoverTitle, coverCandidates, type CoverTitle } from "./video/cover";
 import { bestFrameTime, drawCover, frameAt } from "./video/make-cover";
-import { readPhoto, savePictureBytes } from "./media";
+import { readLogo, readPhoto, savePictureBytes } from "./media";
+import { generateFromPhoto } from "./ai/image";
+import { OFFICE_SCENE_PROMPT } from "./ai/picture-prompt";
 import { captionWithTags, parseHashtags } from "./carousel";
 import { brandForVideo, renderedFile, renderKey, renderProblem, startRender, type Clip, type DrawCards } from "./video/render";
 import { PUBLISHERS } from "./publishers";
@@ -1067,16 +1069,30 @@ async function editedVideo(db: Db, pieceId: string, version: number) {
   return { piece, old, clip, plan: old.content.edit };
 }
 
+/** Puts you in your office: a new picture made from your photo or frame. Returns its file name. */
+export type MakeScene = (picture: { bytes: Buffer; type: string }) => Promise<string>;
+const officeScene: MakeScene = (picture) => generateFromPhoto(picture, OFFICE_SCENE_PROMPT);
+
 /**
- * Draws the cover over your photo, or over the best frame of the edited video when there is no photo.
- * A frame already chosen is used again, so changing only the title keeps the picture.
+ * Draws the cover over your photo, or over the best frame of the edited video when there is no photo,
+ * with your logo. With `office`, the photo or frame is first turned into you in your office; that
+ * picture is kept, so changing only the title draws on it again instead of making another.
  */
 async function drawVideoCover(
   db: Db,
-  input: { language: Language; clip: Clip; content: PieceContent; plan: NonNullable<PieceContent["edit"]>; title: CoverTitle; photo: string | null },
+  input: {
+    language: Language;
+    clip: Clip;
+    content: PieceContent;
+    plan: NonNullable<PieceContent["edit"]>;
+    title: CoverTitle;
+    photo: string | null;
+    office: boolean;
+  },
   draw?: DrawCards,
+  makeScene: MakeScene = officeScene,
 ) {
-  const { clip, plan, title, photo } = input;
+  const { clip, plan, title, photo, office } = input;
   const source = footagePath(clip.file);
   if (!source) throw new StudioError("The clip's file is missing. Upload it again.");
   let picture: { bytes: Buffer; type: string } | null;
@@ -1093,22 +1109,40 @@ async function drawVideoCover(
     }
     picture = { bytes: await frameAt(source, frame), type: "image/jpeg" };
   }
+  let scene: { from: string; file: string } | null = null;
+  if (office) {
+    const from = photo ?? `frame:${frame!.toFixed(2)}`;
+    const kept = input.content.videoCover?.scene;
+    const keptPicture = kept && kept.from === from ? await readPhoto(kept.file) : null;
+    if (kept && keptPicture) {
+      scene = kept;
+      picture = keptPicture;
+    } else {
+      const file = await makeScene(picture);
+      const made = await readPhoto(file);
+      if (!made) throw new StudioError("The office picture couldn't be kept. Try again.");
+      scene = { from, file };
+      picture = made;
+    }
+  }
   const brand = await brandForVideo(db, input.language);
-  const bytes = await drawCover({ title, picture, language: input.language, brand }, draw);
-  return { photo, frameAt: frame, file: await savePictureBytes(bytes, "image/jpeg") };
+  const bytes = await drawCover({ title, picture, logo: await readLogo(), language: input.language, brand }, draw);
+  return { photo, frameAt: frame, office, scene, file: await savePictureBytes(bytes, "image/jpeg") };
 }
 
 /**
  * After the edit: the cover titles, the caption and the hashtags are written from what is said in the
- * finished video, and the cover is drawn on your photo or the video's best frame. Replaces the
- * caption on screen, so it is a new version you can still change or undo.
+ * finished video, and the cover is drawn on your photo or the video's best frame, in your office
+ * unless you turn that off. Replaces the caption on screen, so it is a new version you can still
+ * change or undo.
  */
 export async function writeFromVideo(
   { db, writer }: StudioDeps,
   pieceId: string,
   version: number,
-  options: { request?: string; photo?: string | null } = {},
+  options: { request?: string; photo?: string | null; office?: boolean } = {},
   draw?: DrawCards,
+  makeScene?: MakeScene,
 ): Promise<number> {
   const { piece, old, clip, plan } = await editedVideo(db, pieceId, version);
   const spoken = spokenText(old.content, clip);
@@ -1128,7 +1162,8 @@ export async function writeFromVideo(
   const caption = written.caption.trim().slice(0, Math.max(0, room)).trim();
   if (!caption) throw new StudioError("No caption came back. Please try again.");
   const photo = options.photo !== undefined ? options.photo : (old.content.videoCover?.photo ?? null);
-  const drawn = await drawVideoCover(db, { language: piece.language, clip, content: old.content, plan, title: titles[0], photo }, draw);
+  const office = options.office ?? old.content.videoCover?.office ?? true;
+  const drawn = await drawVideoCover(db, { language: piece.language, clip, content: old.content, plan, title: titles[0], photo, office }, draw, makeScene);
   if (request) {
     await recordOwnerFeedback(db, {
       agent: agentForPlatform(piece.platform),
@@ -1144,15 +1179,16 @@ export async function writeFromVideo(
 }
 
 /**
- * Draws the cover again with another of its titles, your own title, another photo, or the video's
- * frame instead of the photo. `photo: null` goes back to the frame.
+ * Draws the cover again with another of its titles, your own title, another photo, the video's frame
+ * instead of the photo, or with or without your office. `photo: null` goes back to the frame.
  */
 export async function redrawVideoCover(
   db: Db,
   pieceId: string,
   version: number,
-  change: { title?: CoverTitle; photo?: string | null },
+  change: { title?: CoverTitle; photo?: string | null; office?: boolean },
   draw?: DrawCards,
+  makeScene?: MakeScene,
 ): Promise<number> {
   const { piece, old, clip, plan } = await editedVideo(db, pieceId, version);
   const current = old.content.videoCover;
@@ -1160,7 +1196,8 @@ export async function redrawVideoCover(
   const title = change.title ? cleanCoverTitle(change.title) : current.title;
   if (!title) throw new StudioError("The cover needs a title of one to five lines.");
   const photo = change.photo !== undefined ? change.photo : current.photo;
-  const drawn = await drawVideoCover(db, { language: piece.language, clip, content: old.content, plan, title, photo }, draw);
+  const office = change.office ?? current.office ?? false;
+  const drawn = await drawVideoCover(db, { language: piece.language, clip, content: old.content, plan, title, photo, office }, draw, makeScene);
   await addVersion(db, pieceId, version, { ...old.content, videoCover: { ...current, title, ...drawn } }, "edit", old.scenarioVersion);
   return version + 1;
 }

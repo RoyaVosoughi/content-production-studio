@@ -50,4 +50,10 @@ describe("video cover", () => {
     expect(frameScore(sharp, size, size)).toBeGreaterThan(frameScore(flat, size, size));
     expect(frameScore(sharp, size, size)).toBeGreaterThan(frameScore(dark, size, size));
   });
+
+  it("draws your logo at the top left only when you have one", () => {
+    const base = { title: { lines: ["One"], highlight: "" }, pictureSrc: null, language: "fa" as const, brand };
+    expect(coverHtml(base)).not.toContain('class="logo"');
+    expect(coverHtml({ ...base, logoSrc: "data:image/png;base64,AA==" })).toContain('<img class="logo" src="data:image/png;base64,AA=="');
+  });
 });
