@@ -121,6 +121,21 @@ export const CoverTitlesSchema = z.object({
   titles: z.array(z.string()).describe("Three different cover titles of at most 8 words each, the first being the best"),
 });
 
+/** After the edit: the cover, the caption and the hashtags, written from what was actually said. */
+export const VideoPackageSchema = z.object({
+  covers: z
+    .array(
+      z.object({
+        lines: z.array(z.string()).describe("The cover title stacked in 2 to 5 short lines of 1 to 3 words, broken where it is paused when read aloud"),
+        highlight: z.string().describe("The one word or short phrase of a line that carries the tension, copied exactly from that line"),
+        why: z.string().describe("One short line on why this title works, in the language of the video"),
+      }),
+    )
+    .describe("Three different cover titles, the best first"),
+  caption: z.string().describe("The Instagram caption, without hashtags"),
+  hashtags: z.array(z.string()).describe("3 to 5 hashtags without the # sign"),
+});
+
 /** The Reels tab's script: the parts of the video, from the hook to the call to action. */
 export const ReelScriptSchema = z.object({
   script: z
@@ -478,6 +493,11 @@ export interface WritingModel {
     context: WritingContext,
     input: { topic: string; goal: Goal; hook: string; script: ScriptPart[] | null; previous: { caption: string; hashtags: string[] } | null; request: string },
   ): Promise<z.infer<typeof CarouselCaptionSchema>>;
+  /** After the edit: cover titles, caption and hashtags from the words kept in the finished video. */
+  writeVideoPackage(
+    context: WritingContext,
+    input: { platform: VideoPlatform; title: string; spoken: string; script: ScriptPart[] | null; request: string },
+  ): Promise<z.infer<typeof VideoPackageSchema>>;
   /** Three titles for the reel's cover. */
   writeReelCoverTitles(
     context: WritingContext,

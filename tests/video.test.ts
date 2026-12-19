@@ -12,6 +12,8 @@ import {
   createPieces,
   fillVideoText,
   getPieces,
+  redrawVideoCover,
+  writeFromVideo,
   makeVideo,
   markPostedByHand,
   planVideoEdit,
@@ -577,6 +579,65 @@ describe("videos Sam films", () => {
     revisePiece.mockRejectedValueOnce(new Error("down"));
     expect(await fillVideoText(writing, reel.id, 8)).toBe(8);
   }, 60_000);
+
+  it("after the edit, writes the cover, caption and hashtags from what is kept, and draws the cover on the best frame or a photo", async () => {
+    process.env.MEDIA_DIR = path.join(dataDir, "media");
+    await upload(db, reel.id, 1);
+    await planVideoEdit(deps, reel.id, 2, "simple");
+    await savePieceEdit(db, reel.id, 3, { body: "Written before filming #old", title: "Kept title", edit: plan({ cut: [1, 2], titleCard: "" }) });
+    const writeVideoPackage = vi.fn(async () => ({
+      covers: [
+        { lines: ["Five hours", "back", "every week"], highlight: "back", why: "names the gain" },
+        { lines: ["Who does", "your admin?"], highlight: "not in the lines", why: "" },
+        { lines: ["", "  "], highlight: "", why: "" },
+      ],
+      caption: "Most of it was copying between two apps.",
+      hashtags: ["#ai", "automation", "smallbusiness", "AI", "agents", "work", "extra"],
+    }));
+    const writing = { ...deps, writer: { ...deps.writer, writeVideoPackage } as unknown as StudioDeps["writer"] };
+
+    expect(await writeFromVideo(writing, reel.id, 4, {}, fakeDraw)).toBe(5);
+    let [piece] = await getPieces(db, reel.ideaId);
+    const content = piece.current.content;
+    // Written from what the video keeps: the false start is cut.
+    const input = (writeVideoPackage.mock.calls[0] as unknown as [unknown, { spoken: string }])[1];
+    expect(input.spoken).toContain("Agents save");
+    expect(input.spoken).not.toContain("Let me start again.");
+    // The caption is replaced, with at most five hashtags, no repeats; the title the video was made with stays.
+    expect(content.body).toBe("Most of it was copying between two apps.\n\n#ai #automation #smallbusiness #agents #work");
+    expect(content.title).toBe("Kept title");
+    // Empty titles are dropped, and a highlight that isn't in the lines is not drawn.
+    expect(content.videoCover?.titles).toHaveLength(2);
+    expect(content.videoCover?.titles[1].highlight).toBe("");
+    expect(content.videoCover?.title.lines).toEqual(["Five hours", "back", "every week"]);
+    // No photo: the best frame of the kept part, drawn as a JPEG in the media folder.
+    expect(content.videoCover?.photo).toBeNull();
+    expect(content.videoCover?.frameAt).toBeGreaterThan(0);
+    await expect(stat(path.join(dataDir, "media", content.videoCover!.file))).resolves.toBeTruthy();
+
+    // Another title keeps the same frame.
+    expect(await redrawVideoCover(db, reel.id, 5, { title: content.videoCover!.titles[1] }, fakeDraw)).toBe(6);
+    [piece] = await getPieces(db, reel.ideaId);
+    expect(piece.current.content.videoCover?.title.lines).toEqual(["Who does", "your admin?"]);
+    expect(piece.current.content.videoCover?.frameAt).toBe(content.videoCover?.frameAt);
+    expect(piece.current.content.body).toBe(content.body);
+
+    // A photo of yours goes behind it instead; null goes back to the frame.
+    const { savePictureBytes } = await import("@/lib/media");
+    const { readFile } = await import("node:fs/promises");
+    const photo = await savePictureBytes(await readFile(path.join(dataDir, "media", content.videoCover!.file)), "image/jpeg");
+    expect(await redrawVideoCover(db, reel.id, 6, { photo }, fakeDraw)).toBe(7);
+    [piece] = await getPieces(db, reel.ideaId);
+    expect(piece.current.content.videoCover?.photo).toBe(photo);
+    expect(await redrawVideoCover(db, reel.id, 7, { photo: null }, fakeDraw)).toBe(8);
+    [piece] = await getPieces(db, reel.ideaId);
+    expect(piece.current.content.videoCover?.photo).toBeNull();
+
+    // A title with no lines is refused; an old version is refused.
+    await expect(redrawVideoCover(db, reel.id, 8, { title: { lines: [" "], highlight: "" } }, fakeDraw)).rejects.toThrow("one to five lines");
+    await expect(writeFromVideo(writing, reel.id, 4, {}, fakeDraw)).rejects.toThrow(StudioError);
+    delete process.env.MEDIA_DIR;
+  }, 120_000);
 
   it("needs no new video when only the caption changes", async () => {
     await upload(db, reel.id, 1);

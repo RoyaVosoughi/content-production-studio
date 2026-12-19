@@ -286,6 +286,8 @@ export type PieceContent = {
   edit?: EditPlan;
   /** Video only: the second of the finished video the thumbnail is taken from. */
   thumbnailAt?: number;
+  /** Vertical videos only: the cover made after the edit, from what was said in the video. */
+  videoCover?: VideoCover;
   /** Long clips only: the parts that work as short videos of their own, found by the editor. */
   moments?: Moment[];
   /** A short video cut from part of a longer clip: the first and last phrase it keeps. */
@@ -296,6 +298,21 @@ export type PieceContent = {
   hooks?: HookOption[];
   /** True once you picked one of the hooks yourself, rather than keeping the writer's first. */
   hookChosen?: boolean;
+};
+
+/** A cover title stacked in short lines, with the one word or phrase drawn in the accent colour. */
+export type VideoCoverTitle = { lines: string[]; highlight: string; why?: string };
+
+/** The cover of a filmed vertical video: the titles to choose from, the one in use, and the picture behind it. */
+export type VideoCover = {
+  titles: VideoCoverTitle[];
+  title: VideoCoverTitle;
+  /** Your photo (a media file name), or null when the cover uses a frame of the video. */
+  photo: string | null;
+  /** The second of the clip the frame was taken from, when the cover uses one. */
+  frameAt: number | null;
+  /** The drawn cover, a JPEG in the media folder. */
+  file: string;
 };
 
 /** A part of a clip, from one phrase to another, that stands on its own as a short video. */

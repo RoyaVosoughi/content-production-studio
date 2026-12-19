@@ -14,6 +14,7 @@ import {
   CarouselCaptionSchema,
   CarouselSlidesSchema,
   CoverTitlesSchema,
+  VideoPackageSchema,
   ReelScriptSchema,
   EvaluationSchema,
   NewsBatchSchema,
@@ -717,6 +718,33 @@ ${studioBrief(goal, angle, topic, source, source?.url ?? "")}${
       );
     },
 
+    writeVideoPackage(context, { platform, title, spoken, script, request }) {
+      return run(
+        agentForPlatform(platform),
+        context,
+        `{OWNER} filmed this ${PLATFORM_NAMES[platform]} and it is edited. Below are the words kept in the finished video, as they were said. Write what goes out with it: the cover title, the caption and the hashtags. Use only what the video says; the script is what they planned, so where the two differ, the video wins.
+
+Cover:
+- Write three different titles, the best first. Each is 6 words or fewer, stacked in 2 to 5 short lines of 1 to 3 words, broken where you would pause reading it aloud, never mid-phrase.
+- Each names the tension of the opening or reframes a belief the viewer holds, honest to the video, and never gives the answer away.
+- Mark exactly one word or short phrase per title, the one that carries the tension, copied exactly from one of its lines.
+- Keep common English terms in Latin letters. No promises of numbers, no secrets, no urgency, no emoji.
+- Judge them: readable at a glance in a profile grid, makes the target viewer want the answer, the video delivers exactly that, and only {OWNER} would frame it this way rather than any page on the topic.
+
+Caption:
+- Its first line is an observation, detail or question that is not said in the video.
+- Then 2 to 4 short lines that add one thing the video doesn't have: the limitation, the source, the condition where the advice fails, or what happened afterwards.
+- In the same voice and form of address as the video. No emoji, no Markdown, no hashtags inside it.
+
+Hashtags: 3 to 5, without the # sign, no spaces inside a tag: specific community tags in the video's language plus one or two specific English ones. No generic spam tags.
+
+<video_title>${title}</video_title>
+<script>${JSON.stringify(script ?? [])}</script>
+<spoken>${spoken}</spoken>${request ? `\n{OWNER} asked for this change:\n<request>${request}</request>` : ""}`,
+        VideoPackageSchema,
+      );
+    },
+
     writeReelCoverTitles(context, { topic, hook, script, request }) {
       return run(
         agentForPlatform("reel"),
@@ -850,5 +878,6 @@ export const studioWriter: WritingModel = {
   writeReelScript: (...args) => activeWriter().writeReelScript(...args),
   writeReelCaption: (...args) => activeWriter().writeReelCaption(...args),
   writeReelCoverTitles: (...args) => activeWriter().writeReelCoverTitles(...args),
+  writeVideoPackage: (...args) => activeWriter().writeVideoPackage(...args),
   learn: (...args) => activeWriter().learn(...args),
 };

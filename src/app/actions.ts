@@ -11,6 +11,7 @@ import * as content from "@/lib/content";
 import { getDb } from "@/lib/db/client";
 import type { EditPlan } from "@/lib/db/schema";
 import { savePhoto } from "@/lib/media";
+import { coverTitleFromText } from "@/lib/video/cover";
 import { saveSlideAudio } from "@/lib/video/slideshow";
 import { useStoryVideo } from "@/lib/story-video";
 import * as news from "@/lib/news";
@@ -1105,6 +1106,49 @@ export async function makeVideoAction(_: ActionState, form: FormData) {
     // An empty caption or cover text is written from the clip first, so the finished video comes with its words.
     const version = await content.fillVideoText(deps, pieceId, versionFrom(form));
     await content.makeVideo(deps.db, pieceId, version);
+  });
+}
+
+/** An optional photo from the form, kept in the media folder; undefined when none was chosen. */
+async function photoFrom(form: FormData, name = "photo"): Promise<string | undefined> {
+  const file = form.get(name);
+  return file instanceof File && file.size > 0 ? savePhoto(file) : undefined;
+}
+
+/** After the edit: cover titles, caption and hashtags written from the video, and the cover drawn. */
+export async function writeFromVideoAction(_: ActionState, form: FormData) {
+  return perform(async () => {
+    const photo = await photoFrom(form);
+    await content.writeFromVideo(await studio.defaultDeps(), text(form, "pieceId"), versionFrom(form), {
+      request: String(form.get("request") ?? ""),
+      ...(photo ? { photo } : {}),
+    });
+  });
+}
+
+/** Draws the cover again: another of its titles, your own title, your photo, or the video's best frame. */
+export async function redrawCoverAction(_: ActionState, form: FormData) {
+  return perform(async () => {
+    const pieceId = text(form, "pieceId");
+    const version = versionFrom(form);
+    const mode = String(form.get("mode") ?? "");
+    if (mode === "photo") {
+      const photo = await photoFrom(form);
+      if (!photo) throw new StudioError("Choose a photo first.");
+      await content.redrawVideoCover(await getDb(), pieceId, version, { photo });
+    } else if (mode === "frame") {
+      await content.redrawVideoCover(await getDb(), pieceId, version, { photo: null });
+    } else if (mode === "own") {
+      const title = coverTitleFromText(String(form.get("lines") ?? ""), String(form.get("highlight") ?? ""));
+      if (!title) throw new StudioError("Write the title in one to five lines.");
+      await content.redrawVideoCover(await getDb(), pieceId, version, { title });
+    } else {
+      const index = Number(mode.replace(/^title-/, ""));
+      const piece = await content.currentContent(await getDb(), pieceId, version);
+      const title = piece.videoCover?.titles[index];
+      if (!title) throw new StudioError("That title is no longer there. Reload and try again.");
+      await content.redrawVideoCover(await getDb(), pieceId, version, { title });
+    }
   });
 }
 

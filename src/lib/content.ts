@@ -45,6 +45,7 @@ import {
   defaultFraming,
   explainerStyleFor,
   HIGHLIGHT_SECONDS,
+  keepRanges,
   keptParts,
   MOMENTS_MIN_CLIP,
   outsideParts,
@@ -53,7 +54,11 @@ import {
   SHORT_PLATFORMS,
   simplePlan,
 } from "./video/edit";
-import { isRunning, needsPauses, pausesOf, startProcessing, type Transcriber } from "./video/footage";
+import { footagePath, isRunning, needsPauses, pausesOf, startProcessing, type Transcriber } from "./video/footage";
+import { cleanCoverTitle, coverCandidates, type CoverTitle } from "./video/cover";
+import { bestFrameTime, drawCover, frameAt } from "./video/make-cover";
+import { readPhoto, savePictureBytes } from "./media";
+import { captionWithTags, parseHashtags } from "./carousel";
 import { brandForVideo, renderedFile, renderKey, renderProblem, startRender, type Clip, type DrawCards } from "./video/render";
 import { PUBLISHERS } from "./publishers";
 import { PublishRejected, type PublishInput, type Publisher } from "./publishers/types";
@@ -1011,13 +1016,7 @@ export async function fillVideoText({ db, writer }: StudioDeps, pieceId: string,
   if (!needsBody && !needsTitle) return version;
   const clip = old.content.footage ? await readyClip(db, old.content.footage) : null;
   if (!clip) return version;
-  const cut = new Set(old.content.edit?.cut ?? outsideParts(keptParts(old.content) ?? [], clip.phrases.length));
-  const fixes = new Map((old.content.edit?.fixes ?? []).map((fix) => [fix.phrase, fix.text]));
-  const spoken = clip.phrases
-    .map((phrase, number) => (cut.has(number) ? "" : (fixes.get(number) ?? phrase.text).trim()))
-    .filter(Boolean)
-    .join(" ")
-    .slice(0, 8000);
+  const spoken = spokenText(old.content, clip);
   if (!spoken) return version;
   const missing = [needsTitle && "the title (the cover text)", needsBody && "the body (the caption)"].filter(Boolean).join(" and ");
   let written: PieceContent;
@@ -1034,6 +1033,135 @@ export async function fillVideoText({ db, writer }: StudioDeps, pieceId: string,
   const body = needsBody ? (written.body ?? "").trim().slice(0, BODY_LIMITS[piece.platform]) : old.content.body;
   if (title === old.content.title && body === old.content.body) return version;
   await addVersion(db, pieceId, version, { ...old.content, title, body }, "ai", old.scenarioVersion);
+  return version + 1;
+}
+
+/** The words kept in the finished video, with the editor's corrections, in the order they are said. */
+function spokenText(content: PieceContent, clip: Clip): string {
+  const cut = new Set(content.edit?.cut ?? outsideParts(keptParts(content) ?? [], clip.phrases.length));
+  const fixes = new Map((content.edit?.fixes ?? []).map((fix) => [fix.phrase, fix.text]));
+  return clip.phrases
+    .map((phrase, number) => (cut.has(number) ? "" : (fixes.get(number) ?? phrase.text).trim()))
+    .filter(Boolean)
+    .join(" ")
+    .slice(0, 8000);
+}
+
+/** The content of one version of a post. */
+export async function currentContent(db: Db, pieceId: string, version: number): Promise<PieceContent> {
+  return (await pieceVersion(db, pieceId, version)).content;
+}
+
+/** Hashtags kept under a cover-made caption: a short, specific set. */
+export const VIDEO_HASHTAGS = 5;
+
+async function editedVideo(db: Db, pieceId: string, version: number) {
+  const piece = await requireVideoPiece(db, pieceId);
+  if (piece.currentVersion !== version) throw new StudioError(STALE_PIECE);
+  const { width, height } = VIDEO_FORMATS[piece.platform];
+  if (width > height) throw new StudioError("This cover is made for vertical videos.");
+  const old = await pieceVersion(db, pieceId, version);
+  const clip = old.content.footage ? await readyClip(db, old.content.footage) : null;
+  if (!clip) throw new StudioError("Upload your clip first.");
+  if (!old.content.edit) throw new StudioError("Plan the edit first.");
+  return { piece, old, clip, plan: old.content.edit };
+}
+
+/**
+ * Draws the cover over your photo, or over the best frame of the edited video when there is no photo.
+ * A frame already chosen is used again, so changing only the title keeps the picture.
+ */
+async function drawVideoCover(
+  db: Db,
+  input: { language: Language; clip: Clip; content: PieceContent; plan: NonNullable<PieceContent["edit"]>; title: CoverTitle; photo: string | null },
+  draw?: DrawCards,
+) {
+  const { clip, plan, title, photo } = input;
+  const source = footagePath(clip.file);
+  if (!source) throw new StudioError("The clip's file is missing. Upload it again.");
+  let picture: { bytes: Buffer; type: string } | null;
+  let frame: number | null = null;
+  if (photo) {
+    picture = await readPhoto(photo);
+    if (!picture) throw new StudioError("That photo is gone. Upload it again.");
+  } else {
+    frame = input.content.videoCover?.frameAt ?? null;
+    if (frame === null) {
+      const ranges = keepRanges(clip.phrases, plan, clip.duration, clip.silences);
+      const cut = new Set([...plan.cut, ...outsideParts(keptParts(input.content) ?? [], clip.phrases.length)]);
+      frame = (await bestFrameTime(source, coverCandidates(clip.phrases, cut, ranges))) ?? Math.min(2, clip.duration / 3);
+    }
+    picture = { bytes: await frameAt(source, frame), type: "image/jpeg" };
+  }
+  const brand = await brandForVideo(db, input.language);
+  const bytes = await drawCover({ title, picture, language: input.language, brand }, draw);
+  return { photo, frameAt: frame, file: await savePictureBytes(bytes, "image/jpeg") };
+}
+
+/**
+ * After the edit: the cover titles, the caption and the hashtags are written from what is said in the
+ * finished video, and the cover is drawn on your photo or the video's best frame. Replaces the
+ * caption on screen, so it is a new version you can still change or undo.
+ */
+export async function writeFromVideo(
+  { db, writer }: StudioDeps,
+  pieceId: string,
+  version: number,
+  options: { request?: string; photo?: string | null } = {},
+  draw?: DrawCards,
+): Promise<number> {
+  const { piece, old, clip, plan } = await editedVideo(db, pieceId, version);
+  const spoken = spokenText(old.content, clip);
+  if (!spoken) throw new StudioError("The edit keeps no speech, so there is nothing to write from.");
+  const request = options.request?.trim() ?? "";
+  const written = await writer.writeVideoPackage(await writingContext(db, piece.language), {
+    platform: piece.platform,
+    title: old.content.title ?? "",
+    spoken,
+    script: old.content.script ?? null,
+    request,
+  });
+  const titles = written.covers.map((cover) => cleanCoverTitle(cover)).filter((cover): cover is CoverTitle => cover !== null).slice(0, 3);
+  if (titles.length === 0) throw new StudioError("No cover title came back. Please try again.");
+  const tags = parseHashtags(written.hashtags.join(" ")).tags.slice(0, VIDEO_HASHTAGS);
+  const room = BODY_LIMITS[piece.platform] - captionWithTags("", tags).length - 2;
+  const caption = written.caption.trim().slice(0, Math.max(0, room)).trim();
+  if (!caption) throw new StudioError("No caption came back. Please try again.");
+  const photo = options.photo !== undefined ? options.photo : (old.content.videoCover?.photo ?? null);
+  const drawn = await drawVideoCover(db, { language: piece.language, clip, content: old.content, plan, title: titles[0], photo }, draw);
+  if (request) {
+    await recordOwnerFeedback(db, {
+      agent: agentForPlatform(piece.platform),
+      language: piece.language,
+      subject: pieceId,
+      kind: "ai-change",
+      detail: `{OWNER} asked for a change to the cover and caption written from the video: ${request}`,
+    });
+  }
+  const videoCover = { titles, title: titles[0], ...drawn };
+  await addVersion(db, pieceId, version, { ...old.content, body: captionWithTags(caption, tags), videoCover }, "ai", old.scenarioVersion);
+  return version + 1;
+}
+
+/**
+ * Draws the cover again with another of its titles, your own title, another photo, or the video's
+ * frame instead of the photo. `photo: null` goes back to the frame.
+ */
+export async function redrawVideoCover(
+  db: Db,
+  pieceId: string,
+  version: number,
+  change: { title?: CoverTitle; photo?: string | null },
+  draw?: DrawCards,
+): Promise<number> {
+  const { piece, old, clip, plan } = await editedVideo(db, pieceId, version);
+  const current = old.content.videoCover;
+  if (!current) throw new StudioError("Write the cover from the video first.");
+  const title = change.title ? cleanCoverTitle(change.title) : current.title;
+  if (!title) throw new StudioError("The cover needs a title of one to five lines.");
+  const photo = change.photo !== undefined ? change.photo : current.photo;
+  const drawn = await drawVideoCover(db, { language: piece.language, clip, content: old.content, plan, title, photo }, draw);
+  await addVersion(db, pieceId, version, { ...old.content, videoCover: { ...current, title, ...drawn } }, "edit", old.scenarioVersion);
   return version + 1;
 }
 

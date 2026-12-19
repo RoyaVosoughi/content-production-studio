@@ -17,7 +17,7 @@ import {
 import type { EditPlan, Explainer, ExplainerStyle, IdeaSource, Moment, PieceContent, Phrase, ScriptPart } from "@/lib/db/schema";
 import type { RecentPost } from "@/lib/quality";
 import type { Strings } from "@/lib/i18n";
-import { uiLocale, type Language as ContentLanguage, type UiLanguage as Language } from "@/lib/language";
+import { textDirection, uiLocale, type Language as ContentLanguage, type UiLanguage as Language } from "@/lib/language";
 import { BODY_LIMITS, contentProblem, MANUAL_POSTING, platformLabel, postedText, VIDEO_FORMATS, VIDEO_TITLE_LIMIT, type VideoPlatform } from "@/lib/platforms";
 import { hasPlaceholder } from "@/lib/scenario";
 import {
@@ -39,6 +39,7 @@ import { THUMBNAIL_PLATFORMS } from "@/lib/video/overlays";
 import { ActionForm, SubmitButton } from "./action-form";
 import { Notice, PieceTools, PublishStatus, type EditorPiece } from "./piece-editor";
 import { ReadyCheckPanel, SourcesBox } from "./ready-check";
+import { VideoCoverPanel } from "./video-cover";
 
 export type EditorVideo = {
   clip: {
@@ -391,6 +392,15 @@ export function VideoEditor({
 
       {/* 4. The words that go with it, and posting. */}
       <Step number={4} title={s.postTitle} state={stateOf(4, false)} language={language} t={t}>
+        {canEdit && VIDEO_FORMATS[platform].height > VIDEO_FORMATS[platform].width && (
+          <VideoCoverPanel
+            cover={piece.content.videoCover}
+            hidden={hidden}
+            locked={!piece.content.edit || !clipReady ? t.videoCover.lockedEdit : dirty ? t.videoCover.lockedDirty : null}
+            dir={textDirection(contentLanguage)}
+            t={t}
+          />
+        )}
         <label className="block">
           <span className="label mb-1 flex justify-between gap-2">
             <span>{hasTitle ? t.videoTitle : t.videoCoverText}</span>
